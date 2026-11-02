@@ -427,3 +427,20 @@ def test_pricing_item_crud_via_turso_wrapper(turso_pricing):
     assert got["created_by"] == "tester"
     assert db.pricing_item_delete(item_id) is True
     assert db.pricing_item_get(item_id) is None
+
+
+def test_fee_table_headers_align_right_with_values():
+    """Tiêu đề các cột số trong 2 bảng phí phải có class 'num' (căn phải),
+    khớp với các ô số liệu td.num — tránh nhìn như lệch cột."""
+    from pathlib import Path
+
+    html = Path("templates/pricing.html").read_text(encoding="utf-8")
+    for label in [
+        "Phí ngành", "Phí thanh toán", "Voucher Xtra", "Affiliate",
+        "Quảng cáo", "Thuế", "Phí cố định", "Tổng chi phí",
+    ]:
+        assert f'<th class="num">{label}</th>' in html, label
+    for label in ["% phí ngành", "Giá vốn", "Giá bán", "Lãi/Lỗ", "% biên lãi"]:
+        assert f'<th class="num">{label}</th>' in html, label
+    css = Path("static/style.css").read_text(encoding="utf-8")
+    assert ".table-compact th.num" in css

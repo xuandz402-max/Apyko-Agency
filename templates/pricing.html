@@ -71,10 +71,10 @@
 
   <div class="table-wrap"><table class="table table-compact" id="itemsTable">
     <thead><tr>
-      <th>Tên sản phẩm</th><th>Ngành hàng</th><th>% phí ngành</th><th>Giá vốn</th><th>Giá bán</th>
-      <th>Phí ngành</th><th>Phí thanh toán</th><th>Voucher Xtra</th><th>Affiliate</th>
-      <th>Quảng cáo</th><th>Thuế</th><th>Phí cố định</th><th>Tổng chi phí</th>
-      <th>Lãi/Lỗ</th><th>% biên lãi</th>{% if can_edit or can_delete %}<th></th>{% endif %}
+      <th>Tên sản phẩm</th><th>Ngành hàng</th><th class="num">% phí ngành</th><th class="num">Giá vốn</th><th class="num">Giá bán</th>
+      <th class="num">Phí ngành</th><th class="num">Phí thanh toán</th><th class="num">Voucher Xtra</th><th class="num">Affiliate</th>
+      <th class="num">Quảng cáo</th><th class="num">Thuế</th><th class="num">Phí cố định</th><th class="num">Tổng chi phí</th>
+      <th class="num">Lãi/Lỗ</th><th class="num">% biên lãi</th>{% if can_edit or can_delete %}<th></th>{% endif %}
     </tr></thead>
     <tbody id="itemsBody">
       <tr><td colspan="16" class="muted">Đang tải dữ liệu…</td></tr>
@@ -108,8 +108,8 @@
     <p>Giá bán cần đặt: <strong id="revPrice" class="code-big"></strong>
       <span class="muted">(biên lãi thực tại giá này: <span id="revMarginReal"></span> · lãi <span id="revProfit"></span>)</span></p>
     <div class="table-wrap"><table class="table table-compact">
-      <thead><tr><th>Phí ngành</th><th>Phí thanh toán</th><th>Voucher Xtra</th><th>Affiliate</th>
-        <th>Quảng cáo</th><th>Thuế</th><th>Phí cố định</th><th>Tổng chi phí</th></tr></thead>
+      <thead><tr><th class="num">Phí ngành</th><th class="num">Phí thanh toán</th><th class="num">Voucher Xtra</th><th class="num">Affiliate</th>
+        <th class="num">Quảng cáo</th><th class="num">Thuế</th><th class="num">Phí cố định</th><th class="num">Tổng chi phí</th></tr></thead>
       <tbody><tr id="revBreakdown"></tr></tbody>
     </table></div>
     <p class="sync-note">Bộ phí dùng theo tham số đang điền ở form thêm sản phẩm phía trên (mặc định từ mục Tham số mặc định).</p>

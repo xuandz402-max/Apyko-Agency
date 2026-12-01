@@ -3545,6 +3545,8 @@ _PRICING_EXPORT_FIELDS = [
     "infra_fee",
     "ads_rate",
     "tax_rate",
+    "operating_cost",
+    "operating_fee",
     "cat_fee",
     "pay_fee",
     "voucher_fee",

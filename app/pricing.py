@@ -9,6 +9,8 @@ Nguồn sự thật: file Excel "Dự tính giá bán" của user (sheet "Tính 
 - Tiền quảng cáo  = P x % quảng cáo
 - Thuế khấu trừ   = P x % thuế
 - Phí cố định/đơn = Pi Ship + Hạ tầng (mặc định 2.700 + 3.000 = 5.700đ)
+- Chi phí vận hành = số tiền cố định/đơn, tự điền từ Tham số mặc định
+  (vẫn sửa tay được theo từng sản phẩm)
 - Tổng chi phí    = E + các khoản trên
 - Lãi/Lỗ          = P - Tổng chi phí;  % biên lãi = Lãi/Lỗ / P
 
@@ -29,7 +31,10 @@ _DATA_PATH = os.path.join(
 )
 
 # Các trường tiền (đồng, số nguyên >= 0) trong payload người dùng.
-MONEY_FIELDS = ["cost_price", "selling_price", "voucher_cap", "pi_ship", "infra_fee"]
+MONEY_FIELDS = [
+    "cost_price", "selling_price", "voucher_cap",
+    "pi_ship", "infra_fee", "operating_cost",
+]
 # Các trường % trong payload người dùng: tên field -> tên cột DB (thập phân).
 PCT_FIELDS = {
     "pay_rate_pct": "pay_rate",
@@ -100,6 +105,7 @@ def calc_pricing(d: dict) -> dict:
     ads_cost = round(price * _f(d, "ads_rate"))
     tax_fee = round(price * _f(d, "tax_rate"))
     fixed_fee = int(_f(d, "pi_ship")) + int(_f(d, "infra_fee"))
+    operating_fee = int(_f(d, "operating_cost"))
     total_cost = (
         int(cost)
         + cat_fee
@@ -109,6 +115,7 @@ def calc_pricing(d: dict) -> dict:
         + ads_cost
         + tax_fee
         + fixed_fee
+        + operating_fee
     )
     profit = int(price) - total_cost
     margin_pct = round(profit / price * 100, 2) if price > 0 else None
@@ -120,6 +127,7 @@ def calc_pricing(d: dict) -> dict:
         "ads_cost": ads_cost,
         "tax_fee": tax_fee,
         "fixed_fee": fixed_fee,
+        "operating_fee": operating_fee,
         "total_cost": total_cost,
         "profit": profit,
         "margin_pct": margin_pct,
@@ -248,6 +256,7 @@ def validate_pricing_payload(data, defaults: dict | None = None, require_name: b
         "voucher_cap": "Trần Voucher Xtra",
         "pi_ship": "Phí Pi Ship",
         "infra_fee": "Phí hạ tầng",
+        "operating_cost": "Chi phí vận hành",
     }
     for field in MONEY_FIELDS:
         clean[field] = _money_field(
@@ -270,12 +279,12 @@ def validate_pricing_payload(data, defaults: dict | None = None, require_name: b
 def settings_to_defaults(raw: dict) -> dict:
     """pricing_settings (chuỗi trong DB) -> dict mặc định dạng DB cho validate."""
     out = {}
-    for key in ("pay_rate", "voucher_rate", "affiliate_rate", "tax_rate"):
+    for key in ("pay_rate", "voucher_rate", "affiliate_rate", "ads_rate", "tax_rate"):
         try:
             out[key] = float(raw.get(key) or 0)
         except (TypeError, ValueError):
             out[key] = 0.0
-    for key in ("voucher_cap", "pi_ship", "infra_fee"):
+    for key in ("voucher_cap", "pi_ship", "infra_fee", "operating_cost"):
         try:
             out[key] = int(round(float(raw.get(key) or 0)))
         except (TypeError, ValueError):
@@ -291,8 +300,10 @@ def settings_to_user_view(raw: dict) -> dict:
         "voucher_rate_pct": round(d["voucher_rate"] * 100, 4),
         "voucher_cap": d["voucher_cap"],
         "affiliate_rate_pct": round(d["affiliate_rate"] * 100, 4),
+        "ads_rate_pct": round(d["ads_rate"] * 100, 4),
         "pi_ship": d["pi_ship"],
         "infra_fee": d["infra_fee"],
+        "operating_cost": d["operating_cost"],
         "tax_rate_pct": round(d["tax_rate"] * 100, 4),
     }
 
@@ -311,6 +322,7 @@ def validate_settings_payload(data):
         "pay_rate_pct": ("pay_rate", "% phí thanh toán"),
         "voucher_rate_pct": ("voucher_rate", "% phí Voucher Xtra"),
         "affiliate_rate_pct": ("affiliate_rate", "% phí Affiliate"),
+        "ads_rate_pct": ("ads_rate", "% chi phí quảng cáo"),
         "tax_rate_pct": ("tax_rate", "% thuế khấu trừ"),
     }
     for field, (col, label) in pct_map.items():
@@ -322,6 +334,7 @@ def validate_settings_payload(data):
         "voucher_cap": "Trần Voucher Xtra",
         "pi_ship": "Phí Pi Ship",
         "infra_fee": "Phí hạ tầng",
+        "operating_cost": "Chi phí vận hành",
     }
     for field, label in money_map.items():
         if field in data:

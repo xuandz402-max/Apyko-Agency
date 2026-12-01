@@ -8,7 +8,8 @@
   <p class="muted">Bảng tính giá bán Shopee theo file "Dự tính giá bán": chọn ngành hàng (2.904 ngành)
     để tự điền % phí ngành, nhập giá vốn + giá bán — app tính từng khoản phí, tổng chi phí,
     lãi/lỗ và % biên lãi. Tổng chi phí = Giá vốn + Phí ngành + Phí thanh toán + Phí Voucher Xtra
-    (có trần) + Phí Affiliate + Phí cố định/đơn (Pi Ship + Hạ tầng) + Tiền quảng cáo + Thuế khấu trừ.</p>
+    (có trần) + Phí Affiliate + Phí cố định/đơn (Pi Ship + Hạ tầng) + Tiền quảng cáo + Thuế khấu trừ
+    + Chi phí vận hành (đ/đơn, tự điền từ Tham số mặc định).</p>
 </div>
 
 <div class="card">
@@ -61,6 +62,9 @@
     <label>Hạ tầng (đ/đơn)
       <input type="text" inputmode="numeric" id="fInfra" class="input money" value="3,000">
     </label>
+    <label>Vận hành (đ/đơn)
+      <input type="text" inputmode="numeric" id="fOpCost" class="input money" value="0">
+    </label>
     <div class="form-actions">
       <button type="submit" class="btn btn-primary btn-sm" id="btnSubmitItem">＋ Thêm &amp; tính</button>
       <button type="button" class="btn btn-ghost btn-sm hidden" id="btnCancelEdit">Hủy sửa</button>
@@ -73,11 +77,11 @@
     <thead><tr>
       <th>Tên sản phẩm</th><th>Ngành hàng</th><th class="num">% phí ngành</th><th class="num">Giá vốn</th><th class="num">Giá bán</th>
       <th class="num">Phí ngành</th><th class="num">Phí thanh toán</th><th class="num">Voucher Xtra</th><th class="num">Affiliate</th>
-      <th class="num">Quảng cáo</th><th class="num">Thuế</th><th class="num">Phí cố định</th><th class="num">Tổng chi phí</th>
+      <th class="num">Quảng cáo</th><th class="num">Thuế</th><th class="num">Vận hành</th><th class="num">Phí cố định</th><th class="num">Tổng chi phí</th>
       <th class="num">Lãi/Lỗ</th><th class="num">% biên lãi</th>{% if can_edit or can_delete %}<th></th>{% endif %}
     </tr></thead>
     <tbody id="itemsBody">
-      <tr><td colspan="16" class="muted">Đang tải dữ liệu…</td></tr>
+      <tr><td colspan="17" class="muted">Đang tải dữ liệu…</td></tr>
     </tbody>
   </table></div>
   <p class="sync-note">Phí Voucher Xtra = MIN(giá bán x %, trần). Lãi/Lỗ = Giá bán − Tổng chi phí. Giá bán = 0 thì % biên lãi hiển thị "—".</p>
@@ -109,7 +113,7 @@
       <span class="muted">(biên lãi thực tại giá này: <span id="revMarginReal"></span> · lãi <span id="revProfit"></span>)</span></p>
     <div class="table-wrap"><table class="table table-compact">
       <thead><tr><th class="num">Phí ngành</th><th class="num">Phí thanh toán</th><th class="num">Voucher Xtra</th><th class="num">Affiliate</th>
-        <th class="num">Quảng cáo</th><th class="num">Thuế</th><th class="num">Phí cố định</th><th class="num">Tổng chi phí</th></tr></thead>
+        <th class="num">Quảng cáo</th><th class="num">Thuế</th><th class="num">Vận hành</th><th class="num">Phí cố định</th><th class="num">Tổng chi phí</th></tr></thead>
       <tbody><tr id="revBreakdown"></tr></tbody>
     </table></div>
     <p class="sync-note">Bộ phí dùng theo tham số đang điền ở form thêm sản phẩm phía trên (mặc định từ mục Tham số mặc định).</p>
@@ -131,11 +135,17 @@
     <label>% Affiliate
       <input type="number" id="sAffiliateRate" class="input" min="0" max="100" step="0.01">
     </label>
+    <label>% Quảng cáo
+      <input type="number" id="sAdsRate" class="input" min="0" max="100" step="0.01">
+    </label>
     <label>Pi Ship (đ/đơn)
       <input type="text" inputmode="numeric" id="sPiShip" class="input money">
     </label>
     <label>Hạ tầng (đ/đơn)
       <input type="text" inputmode="numeric" id="sInfra" class="input money">
+    </label>
+    <label>Vận hành (đ/đơn)
+      <input type="text" inputmode="numeric" id="sOpCost" class="input money">
     </label>
     <label>% Thuế khấu trừ
       <input type="number" id="sTaxRate" class="input" min="0" max="100" step="0.01">
@@ -260,9 +270,11 @@
     $("fVoucherRate").value = DEFAULTS.voucher_rate_pct;
     $("fVoucherCap").value = fmtThousand(DEFAULTS.voucher_cap);
     $("fAffiliateRate").value = DEFAULTS.affiliate_rate_pct;
+    $("fAdsRate").value = DEFAULTS.ads_rate_pct;
     $("fTaxRate").value = DEFAULTS.tax_rate_pct;
     $("fPiShip").value = fmtThousand(DEFAULTS.pi_ship);
     $("fInfra").value = fmtThousand(DEFAULTS.infra_fee);
+    $("fOpCost").value = fmtThousand(DEFAULTS.operating_cost);
   }
 
   function formPayload() {
@@ -278,7 +290,8 @@
       ads_rate_pct: $("fAdsRate").value,
       tax_rate_pct: $("fTaxRate").value,
       pi_ship: unformatMoney($("fPiShip").value),
-      infra_fee: unformatMoney($("fInfra").value)
+      infra_fee: unformatMoney($("fInfra").value),
+      operating_cost: unformatMoney($("fOpCost").value)
     };
   }
 
@@ -290,7 +303,6 @@
     $("fCatRateLabel").value = "—";
     $("fCost").value = "0";
     $("fPrice").value = "0";
-    $("fAdsRate").value = "0";
     $("formTitle").textContent = "Thêm sản phẩm & tính giá";
     $("btnSubmitItem").textContent = "＋ Thêm & tính";
     $("btnCancelEdit").classList.add("hidden");
@@ -314,6 +326,7 @@
     $("fTaxRate").value = Math.round(it.tax_rate * 10000) / 100;
     $("fPiShip").value = fmtThousand(it.pi_ship);
     $("fInfra").value = fmtThousand(it.infra_fee);
+    $("fOpCost").value = fmtThousand(it.operating_cost || 0);
     $("formTitle").textContent = "Sửa sản phẩm #" + it.id;
     $("btnSubmitItem").textContent = "Lưu thay đổi";
     $("btnCancelEdit").classList.remove("hidden");
@@ -335,6 +348,7 @@
       "<td class=\"num\">" + money(c.affiliate_fee) + "</td>" +
       "<td class=\"num\">" + money(c.ads_cost) + "</td>" +
       "<td class=\"num\">" + money(c.tax_fee) + "</td>" +
+      "<td class=\"num\">" + money(c.operating_fee) + "</td>" +
       "<td class=\"num\">" + money(c.fixed_fee) + "</td>" +
       "<td class=\"num\"><strong>" + money(c.total_cost) + "</strong></td>" +
       "<td class=\"num " + profitCls + "\"><strong>" + money(c.profit) + "</strong></td>" +
@@ -357,7 +371,7 @@
         items.forEach(function (it) { ITEMS[it.id] = it; });
         var body = $("itemsBody");
         if (!items.length) {
-          body.innerHTML = "<tr><td colspan=\"16\" class=\"muted\">Chưa có sản phẩm nào. Thêm ở form phía trên.</td></tr>";
+          body.innerHTML = "<tr><td colspan=\"17\" class=\"muted\">Chưa có sản phẩm nào. Thêm ở form phía trên.</td></tr>";
           return;
         }
         body.innerHTML = items.map(function (it) { return "<tr>" + rowHtml(it) + "</tr>"; }).join("");
@@ -420,6 +434,7 @@
       tax_rate_pct: p.tax_rate_pct,
       pi_ship: p.pi_ship,
       infra_fee: p.infra_fee,
+      operating_cost: p.operating_cost,
       target_margin_pct: $("revMargin").value
     };
     fetch("/api/pricing/reverse", {
@@ -442,6 +457,7 @@
         "<td class=\"num\">" + money(c.affiliate_fee) + "</td>" +
         "<td class=\"num\">" + money(c.ads_cost) + "</td>" +
         "<td class=\"num\">" + money(c.tax_fee) + "</td>" +
+        "<td class=\"num\">" + money(c.operating_fee) + "</td>" +
         "<td class=\"num\">" + money(c.fixed_fee) + "</td>" +
         "<td class=\"num\"><strong>" + money(c.total_cost) + "</strong></td>";
       $("revResult").classList.remove("hidden");
@@ -459,11 +475,13 @@
         $("sVoucherRate").value = s.voucher_rate_pct;
         $("sVoucherCap").value = fmtThousand(s.voucher_cap);
         $("sAffiliateRate").value = s.affiliate_rate_pct;
+        $("sAdsRate").value = s.ads_rate_pct;
         $("sPiShip").value = fmtThousand(s.pi_ship);
         $("sInfra").value = fmtThousand(s.infra_fee);
+        $("sOpCost").value = fmtThousand(s.operating_cost);
         $("sTaxRate").value = s.tax_rate_pct;
         if (!CAN_SETTINGS) {
-          ["sPayRate", "sVoucherRate", "sVoucherCap", "sAffiliateRate", "sPiShip", "sInfra", "sTaxRate"]
+          ["sPayRate", "sVoucherRate", "sVoucherCap", "sAffiliateRate", "sAdsRate", "sPiShip", "sInfra", "sOpCost", "sTaxRate"]
             .forEach(function (id) { $(id).disabled = true; });
         }
         applyDefaultsToForm();
@@ -477,8 +495,10 @@
         voucher_rate_pct: $("sVoucherRate").value,
         voucher_cap: unformatMoney($("sVoucherCap").value),
         affiliate_rate_pct: $("sAffiliateRate").value,
+        ads_rate_pct: $("sAdsRate").value,
         pi_ship: unformatMoney($("sPiShip").value),
         infra_fee: unformatMoney($("sInfra").value),
+        operating_cost: unformatMoney($("sOpCost").value),
         tax_rate_pct: $("sTaxRate").value
       };
       fetch("/api/pricing/settings", {

@@ -444,3 +444,171 @@ def test_fee_table_headers_align_right_with_values():
         assert f'<th class="num">{label}</th>' in html, label
     css = Path("static/style.css").read_text(encoding="utf-8")
     assert ".table-compact th.num" in css
+
+
+# ---------- % quảng cáo + chi phí vận hành tự điền từ Tham số mặc định ----------
+
+
+def test_calc_includes_ads_and_operating_cost():
+    """Tổng = giá vốn + mọi khoản phí + vận hành; số tính tay từ ảnh của user
+    (giá vốn 90.000, giá bán 169.364, ngành 15,5%, thanh toán 6%, voucher 5,5%,
+    affiliate 10%, quảng cáo 10%, thuế 1,5%, Pi Ship 2.700 + hạ tầng 3.000,
+    vận hành 5.000)."""
+    from app.pricing import calc_pricing
+
+    d = {
+        "cost_price": 90000,
+        "selling_price": 169364,
+        "category_fee_rate": 0.155,
+        "pay_rate": 0.06,
+        "voucher_rate": 0.055,
+        "voucher_cap": 50000,
+        "affiliate_rate": 0.10,
+        "ads_rate": 0.10,
+        "tax_rate": 0.015,
+        "pi_ship": 2700,
+        "infra_fee": 3000,
+        "operating_cost": 5000,
+    }
+    calc = calc_pricing(d)
+    assert calc["cat_fee"] == 26251
+    assert calc["pay_fee"] == 10162
+    assert calc["voucher_fee"] == 9315
+    assert calc["affiliate_fee"] == 16936
+    assert calc["ads_cost"] == 16936
+    assert calc["tax_fee"] == 2540
+    assert calc["fixed_fee"] == 5700  # chỉ Pi Ship + Hạ tầng, không gộp vận hành
+    assert calc["operating_fee"] == 5000
+    assert calc["total_cost"] == 182840
+    assert calc["profit"] == -13476
+
+
+def test_calc_without_new_fields_unchanged():
+    """Không có vận hành (khóa vắng = 0) thì tổng giữ nguyên công thức cũ."""
+    from app.pricing import calc_pricing
+
+    d = {**_reverse_base(), "selling_price": 200000}
+    calc = calc_pricing(d)
+    assert calc["operating_fee"] == 0
+    # 100.000 vốn + 20.000 ngành + 12.000 thanh toán + 11.000 voucher
+    # + 10.000 affiliate + 20.000 quảng cáo + 3.000 thuế + 5.700 cố định.
+    assert calc["total_cost"] == 181700
+    assert calc["profit"] == 18300
+    assert calc["margin_pct"] == 9.15
+
+
+def test_settings_round_trip_ads_and_operating_cost(client):
+    """Lưu % quảng cáo + vận hành vào Tham số mặc định -> đọc lại thấy đủ cả hai,
+    và sản phẩm mới tạo tự dùng đúng số đó (không cần nhập tay)."""
+    create_owner(client)
+    r = client.put(
+        "/api/pricing/settings",
+        json={"ads_rate_pct": 8, "operating_cost": 4000},
+    )
+    assert r.status_code == 200
+    settings = r.json()["settings"]
+    assert settings["ads_rate_pct"] == 8
+    assert settings["operating_cost"] == 4000
+
+    r = client.post(
+        "/api/pricing/items",
+        json={"name": "SP tự điền", "cost_price": 50000, "selling_price": 100000},
+    )
+    assert r.status_code == 201
+    item = r.json()
+    assert item["ads_rate"] == pytest.approx(0.08)
+    assert item["operating_cost"] == 4000
+    assert item["calc"]["ads_cost"] == 8000
+    assert item["calc"]["operating_fee"] == 4000
+
+
+def test_item_create_and_update_operating_cost(client):
+    """Vận hành lưu theo từng sản phẩm, sửa được, tổng tính lại theo số mới."""
+    create_owner(client)
+    r = client.post(
+        "/api/pricing/items",
+        json={
+            "name": "SP vận hành",
+            "cost_price": 50000,
+            "selling_price": 100000,
+            "operating_cost": 5000,
+        },
+    )
+    assert r.status_code == 201
+    item = r.json()
+    assert item["operating_cost"] == 5000
+    assert item["calc"]["operating_fee"] == 5000
+
+    r = client.put(
+        f"/api/pricing/items/{item['id']}",
+        json={**{k: item[k] for k in (
+            "name", "cost_price", "selling_price", "operating_cost")},
+            "operating_cost": 2000},
+    )
+    assert r.status_code == 200
+    assert r.json()["operating_cost"] == 2000
+    assert r.json()["calc"]["operating_fee"] == 2000
+
+
+def test_reverse_api_includes_ads_and_operating(client):
+    """Tính ngược dùng đúng quảng cáo % + vận hành đ/đơn trong tổng chi phí."""
+    create_owner(client)
+    r = client.post(
+        "/api/pricing/reverse",
+        json={
+            "cost_price": 90000,
+            "target_margin_pct": 5,
+            "pay_rate_pct": 6,
+            "voucher_rate_pct": 5.5,
+            "voucher_cap": 50000,
+            "affiliate_rate_pct": 10,
+            "ads_rate_pct": 10,
+            "tax_rate_pct": 1.5,
+            "pi_ship": 2700,
+            "infra_fee": 3000,
+            "operating_cost": 5000,
+        },
+    )
+    assert r.status_code == 200
+    calc = r.json()["calc"]
+    price = r.json()["selling_price"]
+    assert calc["operating_fee"] == 5000
+    assert calc["ads_cost"] == round(price * 0.10)
+    assert calc["margin_pct"] >= 5
+    from app.pricing import calc_pricing
+
+    # Giá thấp hơn 1 đồng (cùng đúng bộ phí đã gửi qua API) thì chưa đạt.
+    prev = calc_pricing(
+        {
+            "cost_price": 90000,
+            "selling_price": price - 1,
+            "category_fee_rate": 0.0,
+            "pay_rate": 0.06,
+            "voucher_rate": 0.055,
+            "voucher_cap": 50000,
+            "affiliate_rate": 0.10,
+            "ads_rate": 0.10,
+            "tax_rate": 0.015,
+            "pi_ship": 2700,
+            "infra_fee": 3000,
+            "operating_cost": 5000,
+        }
+    )
+    assert prev["margin_pct"] < 5
+
+
+def test_template_autofills_ads_and_operating_from_defaults():
+    """Cả 2 ô mới đều có trong Tham số mặc định và được applyDefaultsToForm()
+    đổ vào form sản phẩm; cột Vận hành có ở cả 2 bảng phí, trước Phí cố định."""
+    from pathlib import Path
+
+    html = Path("templates/pricing.html").read_text(encoding="utf-8")
+    assert 'id="sAdsRate"' in html
+    assert 'id="sOpCost"' in html
+    assert 'id="fOpCost"' in html
+    assert '$("fAdsRate").value = DEFAULTS.ads_rate_pct;' in html
+    assert '$("fOpCost").value = fmtThousand(DEFAULTS.operating_cost);' in html
+    assert '$("fAdsRate").value = "0";' not in html  # không còn reset cứng về 0
+    assert html.count('<th class="num">Vận hành</th>') == 2
+    assert '<th class="num">Vận hành</th><th class="num">Phí cố định</th>' in html
+    assert "Chi phí vận hành" in html

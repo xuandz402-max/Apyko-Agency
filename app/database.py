@@ -246,6 +246,7 @@ CREATE TABLE IF NOT EXISTS pricing_items (
     affiliate_rate REAL NOT NULL DEFAULT 0,
     pi_ship INTEGER NOT NULL DEFAULT 0,
     infra_fee INTEGER NOT NULL DEFAULT 0,
+    operating_cost INTEGER NOT NULL DEFAULT 0,
     ads_rate REAL NOT NULL DEFAULT 0,
     tax_rate REAL NOT NULL DEFAULT 0,
     created_by TEXT DEFAULT '',
@@ -782,6 +783,17 @@ def _migrate_gmv_currency_vnd(conn) -> None:
     )
 
 
+def _migrate_pricing_operating_cost(conn) -> None:
+    """Thêm cột operating_cost vào pricing_items của DB cũ (idempotent):
+    chi phí vận hành cố định/đơn, nhập tay theo từng sản phẩm."""
+    rows = conn.execute("PRAGMA table_info(pricing_items)").fetchall()
+    existing = {r["name"] for r in rows}
+    if existing and "operating_cost" not in existing:
+        conn.execute(
+            "ALTER TABLE pricing_items ADD COLUMN operating_cost INTEGER NOT NULL DEFAULT 0"
+        )
+
+
 def _migrate_sidebar_grants(conn) -> None:
     """Dịch cột cờ xem sidebar cũ thành grant rows, chạy ĐÚNG MỘT LẦN.
 
@@ -1062,6 +1074,7 @@ def init_db() -> None:
         conn.executescript(_SCHEMA)
         _migrate_users_columns(conn)
         _migrate_order_imports_columns(conn)
+        _migrate_pricing_operating_cost(conn)
         _migrate_gmv_currency_vnd(conn)
         _migrate_sidebar_grants(conn)
     pricing_seed_settings()
@@ -1852,6 +1865,7 @@ PRICING_ITEM_COLUMNS = [
     "affiliate_rate",
     "pi_ship",
     "infra_fee",
+    "operating_cost",
     "ads_rate",
     "tax_rate",
     "created_by",
@@ -1867,14 +1881,16 @@ PRICING_SETTING_DEFAULTS = {
     "voucher_rate": "0.0",
     "voucher_cap": "50000",
     "affiliate_rate": "0.0",
+    "ads_rate": "0.0",
     "pi_ship": "2700",
     "infra_fee": "3000",
+    "operating_cost": "0",
     "tax_rate": "0.015",
 }
 
 
 def pricing_seed_settings() -> None:
-    """Gieo 7 tham số mặc định nếu bảng pricing_settings còn thiếu (idempotent)."""
+    """Gieo 9 tham số mặc định nếu bảng pricing_settings còn thiếu (idempotent)."""
     with get_conn() as conn:
         for key, value in PRICING_SETTING_DEFAULTS.items():
             conn.execute(

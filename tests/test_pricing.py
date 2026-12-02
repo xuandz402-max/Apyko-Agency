@@ -612,3 +612,17 @@ def test_template_autofills_ads_and_operating_from_defaults():
     assert html.count('<th class="num">Vận hành</th>') == 2
     assert '<th class="num">Vận hành</th><th class="num">Phí cố định</th>' in html
     assert "Chi phí vận hành" in html
+
+
+def test_category_suggest_not_clipped():
+    """Danh sách gợi ý ngành không bị cắt bởi overflow:hidden của card-flat:
+    2 form có ô tìm ngành phải mang class cat-form (overflow: visible)
+    và .cat-suggest phải có z-index cao hơn nội dung phía dưới."""
+    from pathlib import Path
+
+    html = Path("templates/pricing.html").read_text(encoding="utf-8")
+    assert 'id="itemForm" class="form form-inline card-flat cat-form"' in html
+    assert 'id="revForm" class="form form-inline card-flat cat-form"' in html
+    css = Path("static/style.css").read_text(encoding="utf-8")
+    assert ".form.cat-form { overflow: visible; }" in css
+    assert ".cat-suggest" in css and "z-index: 50" in css

@@ -17,7 +17,7 @@
     <h2 id="formTitle">Thêm sản phẩm &amp; tính giá</h2>
     <a class="btn btn-secondary btn-sm" href="/api/pricing/export">⬇ Xuất CSV</a>
   </div>
-  <form id="itemForm" class="form form-inline card-flat" autocomplete="off">
+  <form id="itemForm" class="form form-inline card-flat cat-form" autocomplete="off">
     <input type="hidden" id="fEditId" value="">
     <input type="hidden" id="fCatCode" value="">
     <label class="grow">Tên sản phẩm
@@ -89,7 +89,7 @@
 
 <div class="card">
   <div class="card-head"><h2>↩ Tính giá bán theo % lãi mong muốn</h2></div>
-  <form id="revForm" class="form form-inline card-flat" autocomplete="off">
+  <form id="revForm" class="form form-inline card-flat cat-form" autocomplete="off">
     <input type="hidden" id="revCatCode" value="">
     <label>Giá vốn (đ)
       <input type="text" inputmode="numeric" id="revCost" class="input money" value="0">

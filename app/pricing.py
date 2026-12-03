@@ -67,15 +67,31 @@ def find_category(code: str | None) -> dict | None:
     return _category_index().get(code.strip())
 
 
+def _normalize_search(text: str) -> str:
+    """Bỏ dấu tiếng Việt + thường hóa để tìm ngành không cần gõ dấu."""
+    import unicodedata
+
+    text = (text or "").replace("đ", "d").replace("Đ", "D")
+    text = unicodedata.normalize("NFD", text)
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return text.lower().replace("-", " ")
+
+
 def search_categories(q: str, limit: int = 20) -> list:
-    """Tìm ngành theo chuỗi con, không phân biệt hoa/thường (code + big + small)."""
-    needle = (q or "").strip().lower()
+    """Tìm ngành theo chuỗi con, không phân biệt hoa/thường và dấu (code + big + small).
+
+    Gõ không dấu vẫn ra (vd "giay dep nu"); "sandal" khớp ngành "Xăng-đan".
+    """
+    needle = _normalize_search((q or "").strip())
     if not needle:
         return []
+    needles = [needle]
+    if "sandal" in needle:
+        needles.append(needle.replace("sandal", "xang dan"))
     out = []
     for c in list_categories():
-        haystack = f"{c['code']}\n{c['big']}\n{c['small']}".lower()
-        if needle in haystack:
+        haystack = _normalize_search(f"{c['code']}\n{c['big']}\n{c['small']}")
+        if any(n in haystack for n in needles):
             out.append(c)
             if len(out) >= limit:
                 break

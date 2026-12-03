@@ -29,7 +29,7 @@
       {% if user %}
       <div class="me">
         <div class="me-name">{{ user.display_name or user.username }}</div>
-        <div class="me-role">{% if user.is_owner %}Chủ sở hữu{% else %}Nhân sự{% endif %}</div>
+        <div class="me-role">{% if user.is_owner %}Chủ sở hữu{% else %}Nhân sự{% endif %} · v{{ app_version }}</div>
       </div>
       <a href="/logout" class="btn btn-ghost btn-sm">Đăng xuất</a>
       {% endif %}

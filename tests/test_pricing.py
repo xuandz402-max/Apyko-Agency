@@ -625,4 +625,26 @@ def test_category_suggest_not_clipped():
     assert 'id="revForm" class="form form-inline card-flat cat-form"' in html
     css = Path("static/style.css").read_text(encoding="utf-8")
     assert ".form.cat-form { overflow: visible; }" in css
-    assert ".cat-suggest" in css and "z-index: 50" in css
+    assert ".cat-suggest { position: fixed; z-index: 1000;" in css
+
+
+def test_category_search_no_diacritics_and_sandal_alias():
+    """Gõ không dấu vẫn ra ngành; "sandal" khớp ngành "Xăng-đan"."""
+    from app.pricing import search_categories
+
+    plain = search_categories("giay dep nu")
+    assert plain and any("Giày Dép Nữ" in c["code"] for c in plain)
+    sandal = search_categories("sandal")
+    assert sandal and any("Xăng-đan" in c["code"] for c in sandal)
+    assert search_categories("giày dép nữ")
+
+
+def test_category_suggest_portal_and_version_badge():
+    """Gợi ý ngành gắn vào body + fixed (không bị che); sidebar hiện số phiên bản."""
+    from pathlib import Path
+
+    html = Path("templates/pricing.html").read_text(encoding="utf-8")
+    assert "document.body.appendChild(box)" in html
+    assert "getBoundingClientRect" in html
+    base = Path("templates/base.html").read_text(encoding="utf-8")
+    assert "v{{ app_version }}" in base

@@ -307,7 +307,7 @@ button { border-radius: 999px; }
 
 /* ---------- định giá: ô tìm ngành hàng có gợi ý ---------- */
 .cat-picker { position: relative; display: block; z-index: 40; }
-.cat-suggest { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 50;
+.cat-suggest { position: fixed; z-index: 1000;
 /* Form chứa ô tìm ngành không được cắt danh sách gợi ý (card-flat có overflow: hidden). */
 .form.cat-form { overflow: visible; }
   background: var(--card); border: 1px solid var(--line); border-radius: 16px;

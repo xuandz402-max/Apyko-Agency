@@ -209,12 +209,36 @@
   bindMoneyInputs(document);
 
   // ---------- gợi ý ngành hàng ----------
+  // Danh sách gợi ý được gắn thẳng vào body và định vị fixed theo ô nhập:
+  // không khung/thẻ nào che hay cắt được nữa. Tự lật lên trên khi ô ở sát đáy màn hình.
   function bindCategoryPicker(searchId, suggestId, onPick) {
     var input = $(searchId), box = $(suggestId), timer = null;
+    function place() {
+      var r = input.getBoundingClientRect();
+      box.style.left = r.left + "px";
+      box.style.width = r.width + "px";
+      box.style.top = (r.bottom + 4) + "px";
+      var h = box.offsetHeight;
+      if (r.bottom + 4 + h > window.innerHeight && r.top - h - 4 >= 0) {
+        box.style.top = (r.top - h - 4) + "px";
+      }
+    }
+    function show() {
+      if (box.parentNode !== document.body) document.body.appendChild(box);
+      box.classList.remove("hidden");
+      place();
+    }
+    function hide() { box.classList.add("hidden"); }
+    window.addEventListener("scroll", function () {
+      if (!box.classList.contains("hidden")) place();
+    }, true);
+    window.addEventListener("resize", function () {
+      if (!box.classList.contains("hidden")) place();
+    });
     input.addEventListener("input", function () {
       clearTimeout(timer);
       var q = input.value.trim();
-      if (!q) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+      if (!q) { hide(); box.innerHTML = ""; return; }
       timer = setTimeout(function () {
         fetch("/api/pricing/categories?q=" + encodeURIComponent(q))
           .then(function (r) { return r.json(); })
@@ -230,16 +254,16 @@
               box.querySelectorAll(".cat-opt").forEach(function (btn) {
                 btn.addEventListener("click", function () {
                   onPick(cats[Number(btn.getAttribute("data-i"))]);
-                  box.classList.add("hidden");
+                  hide();
                 });
               });
             }
-            box.classList.remove("hidden");
+            show();
           });
       }, 250);
     });
     input.addEventListener("blur", function () {
-      setTimeout(function () { box.classList.add("hidden"); }, 200);
+      setTimeout(hide, 200);
     });
   }
 

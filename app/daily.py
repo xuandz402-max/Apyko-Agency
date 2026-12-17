@@ -6,6 +6,7 @@ Server tự tính:
 - roas = ad_gmv / ad_cost (chia cho 0 → None, UI hiển thị "—")
 """
 
+import re
 from datetime import date, datetime, timedelta
 
 MONEY_FIELDS = {
@@ -28,6 +29,21 @@ def _num(value) -> float:
     if isinstance(value, bool):
         raise TypeError("not a number")
     return float(value)
+
+
+_GROUPED_THOUSAND = re.compile(r"^-?\d{1,3}([.,]\d{3})+$")
+
+
+def _strip_thousand_seps(value):
+    """Chuỗi tiền có dấu chấm/phẩy ngăn cách nghìn ("8.513.000") -> bỏ dấu ngăn.
+
+    Chỉ áp cho ô tiền: số thập phân thường ("1.5") giữ nguyên ý nghĩa.
+    """
+    if isinstance(value, str):
+        s = value.strip().replace(" ", "")
+        if _GROUPED_THOUSAND.match(s):
+            return s.replace(".", "").replace(",", "")
+    return value
 
 
 def calc_daily(entry: dict) -> dict:
@@ -84,7 +100,7 @@ def validate_daily_report(data: dict) -> tuple:
 
     for field, label in MONEY_FIELDS.items():
         try:
-            val = _num(data.get(field))
+            val = _num(_strip_thousand_seps(data.get(field)))
         except (TypeError, ValueError):
             errors[field] = f"{label} phải là số >= 0."
             continue

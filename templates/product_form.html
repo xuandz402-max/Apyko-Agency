@@ -38,23 +38,23 @@
     <legend>Giá &amp; chi phí (đ)</legend>
     <div class="grid-2">
       <label>Giá bán
-        <input name="selling_price" inputmode="decimal" value="{{ product.selling_price if product and product.selling_price != '' else '' }}" placeholder="Để trống = 0">
+        <input type="text" name="selling_price" inputmode="numeric" class="input money" value="{{ product.selling_price if product and product.selling_price != '' else '' }}" placeholder="Để trống = 0">
         {% if errors.selling_price %}<span class="field-error">{{ errors.selling_price }}</span>{% endif %}
       </label>
       <label>Giá vốn
-        <input name="cost_price" inputmode="decimal" value="{{ product.cost_price if product and product.cost_price != '' else '' }}" placeholder="Để trống = 0">
+        <input type="text" name="cost_price" inputmode="numeric" class="input money" value="{{ product.cost_price if product and product.cost_price != '' else '' }}" placeholder="Để trống = 0">
         {% if errors.cost_price %}<span class="field-error">{{ errors.cost_price }}</span>{% endif %}
       </label>
       <label>Chi phí đóng gói
-        <input name="packaging_cost" inputmode="decimal" value="{{ product.packaging_cost if product and product.packaging_cost != '' else '' }}" placeholder="Để trống = 0">
+        <input type="text" name="packaging_cost" inputmode="numeric" class="input money" value="{{ product.packaging_cost if product and product.packaging_cost != '' else '' }}" placeholder="Để trống = 0">
         {% if errors.packaging_cost %}<span class="field-error">{{ errors.packaging_cost }}</span>{% endif %}
       </label>
       <label>Phí ship người bán chịu
-        <input name="shipping_seller" inputmode="decimal" value="{{ product.shipping_seller if product and product.shipping_seller != '' else '' }}" placeholder="Để trống = 0">
+        <input type="text" name="shipping_seller" inputmode="numeric" class="input money" value="{{ product.shipping_seller if product and product.shipping_seller != '' else '' }}" placeholder="Để trống = 0">
         {% if errors.shipping_seller %}<span class="field-error">{{ errors.shipping_seller }}</span>{% endif %}
       </label>
       <label>Chi phí khác
-        <input name="other_cost" inputmode="decimal" value="{{ product.other_cost if product and product.other_cost != '' else '' }}" placeholder="Để trống = 0">
+        <input type="text" name="other_cost" inputmode="numeric" class="input money" value="{{ product.other_cost if product and product.other_cost != '' else '' }}" placeholder="Để trống = 0">
         {% if errors.other_cost %}<span class="field-error">{{ errors.other_cost }}</span>{% endif %}
       </label>
     </div>

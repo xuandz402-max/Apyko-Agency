@@ -45,7 +45,7 @@
       <input type="number" id="fVoucherRate" class="input" min="0" max="100" step="0.01" value="0">
     </label>
     <label>Trần Voucher (đ)
-      <input type="text" inputmode="numeric" id="fVoucherCap" class="input money" value="50,000">
+      <input type="text" inputmode="numeric" id="fVoucherCap" class="input money" value="50.000">
     </label>
     <label>% Affiliate
       <input type="number" id="fAffiliateRate" class="input" min="0" max="100" step="0.01" value="0">
@@ -57,10 +57,10 @@
       <input type="number" id="fTaxRate" class="input" min="0" max="100" step="0.01" value="1.5">
     </label>
     <label>Pi Ship (đ/đơn)
-      <input type="text" inputmode="numeric" id="fPiShip" class="input money" value="2,700">
+      <input type="text" inputmode="numeric" id="fPiShip" class="input money" value="2.700">
     </label>
     <label>Hạ tầng (đ/đơn)
-      <input type="text" inputmode="numeric" id="fInfra" class="input money" value="3,000">
+      <input type="text" inputmode="numeric" id="fInfra" class="input money" value="3.000">
     </label>
     <label>Vận hành (đ/đơn)
       <input type="text" inputmode="numeric" id="fOpCost" class="input money" value="0">
@@ -189,24 +189,8 @@
     el.classList.remove("hidden");
   }
 
-  // ---------- định dạng dấu phẩy hàng nghìn (giống Báo cáo ngày) ----------
-  function fmtThousand(s) {
-    var d = String(s == null ? "" : s).replace(/\D/g, "");
-    if (!d) return "";
-    return d.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  }
-  function unformatMoney(s) {
-    var d = String(s == null ? "" : s).replace(/\D/g, "");
-    return d === "" ? "0" : String(parseInt(d, 10));
-  }
-  function bindMoneyInputs(root) {
-    (root || document).querySelectorAll("input.money").forEach(function (el) {
-      el.addEventListener("input", function () { el.value = fmtThousand(el.value); });
-      el.addEventListener("blur", function () { if (el.value === "") el.value = "0"; });
-      el.addEventListener("focus", function () { el.select(); });
-    });
-  }
-  bindMoneyInputs(document);
+  // ---------- định dạng tiền: fmtThousand/unformatMoney/bindMoneyInputs
+  // dùng chung ở base.html (dấu chấm ngăn cách nghìn, tự gắn input.money) ----------
 
   // ---------- gợi ý ngành hàng ----------
   // Danh sách gợi ý được gắn thẳng vào body và định vị fixed theo ô nhập:

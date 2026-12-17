@@ -112,10 +112,10 @@
       <input type="number" id="fConv" class="input" min="0" step="1" value="0">
     </label>
     <label>Doanh thu (VNĐ)
-      <input type="number" id="fRevenue" class="input" min="0" step="1" value="0">
+      <input type="text" inputmode="numeric" id="fRevenue" class="input money" value="0">
     </label>
     <label>Chi phí QC (VNĐ)
-      <input type="number" id="fCost" class="input" min="0" step="1" value="0">
+      <input type="text" inputmode="numeric" id="fCost" class="input money" value="0">
     </label>
     <label class="grow">Action / Quyết định
       <input type="text" id="fNote" class="input" placeholder="VD: tăng ngân sách 20%">
@@ -257,7 +257,7 @@
       var payload = {
         date: fDate.value,
         views: fViews.value, clicks: fClicks.value, conversions: fConv.value,
-        revenue_vnd: fRevenue.value, ad_cost: fCost.value,
+        revenue_vnd: unformatMoney(fRevenue.value), ad_cost: unformatMoney(fCost.value),
         action_note: fNote.value
       };
       var editId = fEditId.value;
@@ -301,8 +301,8 @@
             if (!e) return;
             fEditId.value = e.id;
             fDate.value = DateVN.toDisplay(e.date); fViews.value = e.views; fClicks.value = e.clicks;
-            fConv.value = e.conversions; fRevenue.value = e.revenue_vnd;
-            fCost.value = e.ad_cost; fNote.value = e.action_note || "";
+            fConv.value = e.conversions; fRevenue.value = fmtThousand(e.revenue_vnd);
+            fCost.value = fmtThousand(e.ad_cost); fNote.value = e.action_note || "";
             btnSubmit.textContent = "💾 Cập nhật";
             btnCancel.classList.remove("hidden");
             form.scrollIntoView({behavior: "smooth", block: "center"});

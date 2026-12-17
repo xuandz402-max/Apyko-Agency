@@ -1,5 +1,7 @@
 """Kiểm tra dữ liệu sản phẩm đầu vào. Thông điệp lỗi bằng tiếng Việt."""
 
+import re
+
 MONEY_FIELDS = [
     "selling_price",
     "cost_price",
@@ -55,7 +57,7 @@ def _is_empty(value) -> bool:
 def _to_float(value):
     """Ép kiểu số đơn giản; trả về None nếu không ép được.
 
-    Không parse định dạng số Việt Nam (ví dụ "45.000" chỉ hiểu là 45.0).
+    Dùng cho %/điểm: "1.5" hiểu là 1.5. Ô tiền dùng _to_money.
     """
     if _is_empty(value) or isinstance(value, bool):
         return None
@@ -63,6 +65,21 @@ def _to_float(value):
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+_GROUPED_THOUSAND = re.compile(r"^-?\d{1,3}([.,]\d{3})+$")
+
+
+def _to_money(value):
+    """Ép ô tiền VNĐ; chấp nhận dấu chấm/phẩy ngăn cách nghìn ("8.513.000").
+
+    Số thập phân thường ("45.5") giữ nguyên ý nghĩa.
+    """
+    if isinstance(value, str):
+        s = value.strip().replace(" ", "")
+        if _GROUPED_THOUSAND.match(s):
+            value = s.replace(".", "").replace(",", "")
+    return _to_float(value)
 
 
 def _to_int(value):
@@ -92,7 +109,7 @@ def validate_product(data: dict) -> dict:
     for field in MONEY_FIELDS:
         if field not in data or _is_empty(data[field]):
             continue  # thiếu thì dùng default 0
-        num = _to_float(data[field])
+        num = _to_money(data[field])
         if num is None or num < 0:
             errors[field] = f"{_MONEY_LABELS[field]} phải là số ≥ 0."
 
@@ -137,7 +154,10 @@ def payload_from_input(data: dict) -> dict:
         out[field] = _clean_text(data.get(field))
     status = data.get("status")
     out["status"] = status.strip() if isinstance(status, str) and status.strip() else "active"
-    for field in MONEY_FIELDS + RATE_FIELDS:
+    for field in MONEY_FIELDS:
+        value = data.get(field)
+        out[field] = _to_money(value) if not _is_empty(value) else 0.0
+    for field in RATE_FIELDS:
         value = data.get(field)
         out[field] = _to_float(value) if not _is_empty(value) else 0.0
     for field in SCORE_FIELDS:

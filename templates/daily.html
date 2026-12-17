@@ -150,32 +150,10 @@
     return d.getFullYear() + "-" + m + "-" + day;
   }
 
-  // ---------------- định dạng tiền: dấu phẩy ngăn cách hàng nghìn ----------------
+  // ---------------- định dạng tiền: dấu chấm ngăn cách nghìn
+  // (fmtThousand/unformatMoney/bindMoneyInputs dùng chung ở base.html) ----------------
   var MONEY_KEYS = ["rev_product", "rev_live", "rev_video", "rev_aff_link",
                     "rev_affiliate", "ad_gmv", "ad_cost", "aov"];
-  function fmtThousand(s) {
-    var d = String(s == null ? "" : s).replace(/\D/g, "");
-    if (!d) return "";
-    return d.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  }
-  function unformatMoney(s) {
-    var d = String(s == null ? "" : s).replace(/\D/g, "");
-    return d === "" ? "0" : String(parseInt(d, 10));
-  }
-  function bindMoneyInputs() {
-    var inputs = document.querySelectorAll("input.money");
-    inputs.forEach(function (el) {
-      el.addEventListener("input", function () {
-        el.value = fmtThousand(el.value);
-      });
-      el.addEventListener("blur", function () {
-        if (el.value === "") el.value = "0";
-      });
-      el.addEventListener("focus", function () {
-        el.select();
-      });
-    });
-  }
 
   // ---------------- vẽ thẻ báo cáo PNG (1080x1500) ----------------
   var BRAND = "#173A52";
@@ -399,7 +377,6 @@
       }).catch(function () { showError("Không gửi được — kiểm tra mạng."); });
     });
 
-    bindMoneyInputs();
     window.__dailyFillForm = function (r) {
       fEditDate.value = r.date;
       fDate.value = DateVN.toDisplay(r.date);

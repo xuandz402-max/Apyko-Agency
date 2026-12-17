@@ -7,6 +7,32 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23111111'/%3E%3Ctext x='32' y='42' font-family='Arial,sans-serif' font-weight='900' font-size='26' fill='white' text-anchor='middle'%3EKO%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/style.css?v={{ app_version }}">
 <script src="/static/date-vn.js?v={{ app_version }}"></script>
+<script>
+// Ô nhập tiền VNĐ dùng chung toàn app: tự hiện dấu chấm ngăn cách nghìn
+// khi gõ (8513000 -> 8.513.000) để dễ đọc, tránh thiếu số 0. Mọi input.money
+// được gắn tự động khi trang tải, giá trị có sẵn cũng định dạng luôn.
+// Khi gửi, dùng unformatMoney() để lấy lại số thuần.
+function fmtThousand(s) {
+  var d = String(s == null ? "" : s).replace(/\D/g, "");
+  if (!d) return "";
+  return d.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+function unformatMoney(s) {
+  var d = String(s == null ? "" : s).replace(/\D/g, "");
+  return d === "" ? "0" : String(parseInt(d, 10));
+}
+function bindMoneyInputs(root) {
+  (root || document).querySelectorAll("input.money").forEach(function (el) {
+    if (el.dataset.moneyBound) return;
+    el.dataset.moneyBound = "1";
+    if (el.value) el.value = fmtThousand(el.value);
+    el.addEventListener("input", function () { el.value = fmtThousand(el.value); });
+    el.addEventListener("blur", function () { if (el.value === "") el.value = "0"; });
+    el.addEventListener("focus", function () { el.select(); });
+  });
+}
+document.addEventListener("DOMContentLoaded", function () { bindMoneyInputs(document); });
+</script>
 </head>
 <body>
 <div class="app">

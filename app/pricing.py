@@ -24,6 +24,7 @@ Quy ước % trong TOÀN module (nơi duy nhất chuyển đổi):
 
 import json
 import os
+import re
 from functools import lru_cache
 
 _DATA_PATH = os.path.join(
@@ -195,12 +196,27 @@ def _num(value):
     return float(value)
 
 
+_GROUPED_THOUSAND = re.compile(r"^-?\d{1,3}([.,]\d{3})+$")
+
+
+def _strip_thousand_seps(value):
+    """Chuỗi tiền có dấu chấm/phẩy ngăn cách nghìn ("8.513.000") -> bỏ dấu ngăn.
+
+    Chỉ áp cho ô tiền: % thập phân ("1.5") đi đường _pct_field, không qua đây.
+    """
+    if isinstance(value, str):
+        s = value.strip().replace(" ", "")
+        if _GROUPED_THOUSAND.match(s):
+            return s.replace(".", "").replace(",", "")
+    return value
+
+
 def _money_field(data: dict, field: str, default, errors: dict, label: str):
     raw = data.get(field)
     if raw is None or (isinstance(raw, str) and raw.strip() == ""):
         return int(default) if default is not None else 0
     try:
-        val = _num(raw)
+        val = _num(_strip_thousand_seps(raw))
     except (TypeError, ValueError):
         errors[field] = f"{label} phải là số >= 0."
         return 0

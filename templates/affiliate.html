@@ -115,10 +115,10 @@
       <input type="text" name="orders" inputmode="numeric" value="{{ edit_item.orders if edit_item else '' }}" placeholder="0">
     </label>
     <label>Hoa hồng dự kiến (VNĐ)
-      <input type="text" name="commission_estimated" inputmode="numeric" value="{{ ('%.0f'|format(edit_item.commission_estimated)) if edit_item else '' }}" placeholder="0">
+      <input type="text" name="commission_estimated" inputmode="numeric" class="input money" value="{{ ('%.0f'|format(edit_item.commission_estimated)) if edit_item else '' }}" placeholder="0">
     </label>
     <label>Hoa hồng thực nhận (VNĐ)
-      <input type="text" name="commission_received" inputmode="numeric" value="{{ ('%.0f'|format(edit_item.commission_received)) if edit_item else '' }}" placeholder="0">
+      <input type="text" name="commission_received" inputmode="numeric" class="input money" value="{{ ('%.0f'|format(edit_item.commission_received)) if edit_item else '' }}" placeholder="0">
     </label>
     <label>Nguồn dữ liệu
       <input type="text" name="data_source" value="{{ edit_item.data_source if edit_item else '' }}" placeholder="VD: Báo cáo Shopee Affiliate">

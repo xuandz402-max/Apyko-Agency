@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.gzip import GZipMiddleware
+from starlette.responses import Response
 
 from . import auth, config, lessons, selfupdate
 from . import database as db
@@ -38,10 +39,38 @@ class _StaticCacheMiddleware(BaseHTTPMiddleware):
         return response
 
 
+class _ExtensionImportCorsMiddleware(BaseHTTPMiddleware):
+    """CORS hẹp cho tiện ích Chrome gọi đầu nhận số /api/import/*.
+
+    Chỉ mở đúng tiền tố đường dẫn đó, chỉ origin chrome-extension://,
+    method POST (+ preflight OPTIONS), header Content-Type + X-Apyko-Token.
+    Toàn bộ phần còn lại của app không có CORS. Xác thực vẫn bằng mã
+    kết nối ở tầng route — CORS chỉ để trình duyệt cho tiện ích đọc kết quả.
+    """
+
+    async def dispatch(self, request, call_next):
+        if not request.url.path.startswith("/api/import/"):
+            return await call_next(request)
+        origin = request.headers.get("origin", "")
+        if not origin.startswith("chrome-extension://"):
+            return await call_next(request)
+        if request.method == "OPTIONS":
+            response = Response(status_code=204)
+        else:
+            response = await call_next(request)
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Apyko-Token"
+        response.headers["Access-Control-Max-Age"] = "600"
+        response.headers["Vary"] = "Origin"
+        return response
+
+
 app = FastAPI(title=config.APP_NAME, docs_url="/docs", redoc_url=None)
 # Nén gzip response >= 1KB: giảm băng thông HTML/JSON trên đường Render free.
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(_StaticCacheMiddleware)
+app.add_middleware(_ExtensionImportCorsMiddleware)
 app.mount("/static", StaticFiles(directory=os.path.join(_PROJECT_DIR, "static")), name="static")
 app.include_router(router)
 

@@ -7,8 +7,10 @@ Chọn backend qua biến môi trường TURSO_DATABASE_URL + TURSO_AUTH_TOKEN (
 Mọi truy vấn đi qua get_conn(); code nghiệp vụ không đổi.
 """
 
+import hmac
 import logging
 import os
+import secrets
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -473,6 +475,20 @@ CREATE TABLE IF NOT EXISTS kpi_staff (
 CREATE TABLE IF NOT EXISTS vault_account_types (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS app_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS import_audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT '',
+    created_count INTEGER NOT NULL DEFAULT 0,
+    updated_count INTEGER NOT NULL DEFAULT 0,
+    skipped_count INTEGER NOT NULL DEFAULT 0,
+    detail TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 """
@@ -1500,6 +1516,94 @@ def gmv_delete_entry(entry_id: int) -> bool:
     if ok:
         _invalidate_ceo_caches()
     return ok
+
+
+def gmv_get_entry_by_product_date(product_id: int, date: str) -> dict | None:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM gmv_entries WHERE product_id = ? AND date = ?",
+            (product_id, date),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+# --------------------- kết nối tiện ích Chrome ---------------------------
+# Mã kết nối duy nhất để tiện ích Chrome gửi số liệu vào app (header
+# X-Apyko-Token). Lưu trong app_meta; chỉ chủ shop xem/tạo lại được ở
+# tầng route. Tạo lại = ghi đè, mã cũ hết hiệu lực ngay.
+
+_EXTENSION_TOKEN_KEY = "extension_import_token"
+
+
+def extension_token_get_or_create() -> str:
+    """Lấy mã kết nối hiện tại; chưa có thì tạo mới (secrets.token_urlsafe)."""
+    with get_conn() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS app_meta ("
+            "key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')"
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO app_meta (key, value) VALUES (?, ?)",
+            (_EXTENSION_TOKEN_KEY, secrets.token_urlsafe(32)),
+        )
+        row = conn.execute(
+            "SELECT value FROM app_meta WHERE key = ?", (_EXTENSION_TOKEN_KEY,)
+        ).fetchone()
+    return row["value"] if row is not None else ""
+
+
+def extension_token_regenerate() -> str:
+    """Tạo mã kết nối mới, ghi đè mã cũ (mã cũ hết hiệu lực ngay)."""
+    token = secrets.token_urlsafe(32)
+    with get_conn() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS app_meta ("
+            "key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')"
+        )
+        conn.execute(
+            "INSERT INTO app_meta (key, value) VALUES (?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (_EXTENSION_TOKEN_KEY, token),
+        )
+    return token
+
+
+def extension_token_valid(candidate: str | None) -> bool:
+    """Kiểm tra mã tiện ích gửi lên. Chưa có mã nào trong DB -> False."""
+    if not candidate:
+        return False
+    with get_conn() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS app_meta ("
+            "key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')"
+        )
+        row = conn.execute(
+            "SELECT value FROM app_meta WHERE key = ?", (_EXTENSION_TOKEN_KEY,)
+        ).fetchone()
+    if row is None or not row["value"]:
+        return False
+    return hmac.compare_digest(str(candidate), str(row["value"]))
+
+
+def import_audit_log_add(
+    source: str, kind: str, created: int, updated: int, skipped: int, detail: str = ""
+) -> None:
+    """Nhật ký nạp số liệu từ nguồn ngoài (tiện ích Chrome...)."""
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO import_audit_log"
+            " (source, kind, created_count, updated_count, skipped_count, detail, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (source, kind, created, updated, skipped, detail, _utcnow()),
+        )
+
+
+def import_audit_log_list(limit: int = 30) -> list:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM import_audit_log ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 # --------------------------- báo cáo ngày -------------------------------

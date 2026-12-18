@@ -2225,6 +2225,9 @@ def page_gmv(
     }
     # Sản phẩm đang xem (tab) phải giữ nguyên khi người dùng đổi khoảng.
     per_extra = f"&product_id={active['id']}" if active is not None else ""
+    # Mã kết nối tiện ích Chrome: chỉ chủ shop thấy (tạo lần đầu khi cần).
+    is_owner = bool(user.get("is_owner"))
+    extension_token = db.extension_token_get_or_create() if is_owner else None
 
     return templates.TemplateResponse(
         "gmv.html",
@@ -2233,6 +2236,8 @@ def page_gmv(
             user,
             products=products,
             active=active,
+            is_owner=is_owner,
+            extension_token=extension_token,
             can_edit=bool(user.get("can_add_edit_products")),
             can_delete=bool(user.get("can_delete_products")),
             chart_series=series,
@@ -2344,6 +2349,128 @@ def api_gmv_delete_entry(entry_id: int, user: dict = ApiCanDeleteProducts):
     if not db.gmv_delete_entry(entry_id):
         return JSONResponse({"detail": "Không tìm thấy dòng dữ liệu"}, status_code=404)
     return Response(status_code=204)
+
+
+@router.post("/api/gmv/extension-token/regenerate")
+def api_gmv_extension_token_regenerate(user: dict = ApiOwner):
+    """Chủ shop tạo mã kết nối tiện ích mới — mã cũ hết hiệu lực ngay."""
+    return {"token": db.extension_token_regenerate()}
+
+
+# Đầu nhận số từ tiện ích Chrome (Shopee Ads GMV Max -> trang GMV Max).
+# Xác thực bằng mã kết nối (header X-Apyko-Token), không dùng session.
+# Trùng xử lý như nạp file: sản phẩm khớp theo tên đã chuẩn hóa (gộp
+# khoảng trắng, không phân biệt hoa/thường); trùng sản phẩm + ngày đã có
+# trong DB thì cập nhật dòng cũ; trùng trong cùng một lô gửi thì dòng
+# CUỐI thắng, dòng trước bị bỏ qua (khớp _mark_duplicates của nạp file).
+_EXTENSION_IMPORT_MAX_ROWS = 5000
+
+
+@router.post("/api/import/gmv")
+async def api_import_gmv(request: Request):
+    if not db.extension_token_valid(request.headers.get("x-apyko-token")):
+        return JSONResponse(
+            {"detail": "Mã kết nối không đúng hoặc chưa có mã. "
+                       "Lấy mã ở thẻ 'Kết nối tiện ích Chrome' trên trang GMV Max."},
+            status_code=401,
+        )
+    body, err = await _gmv_json_body(request)
+    if err:
+        return err
+    rows = body.get("rows")
+    if not isinstance(rows, list):
+        return JSONResponse(
+            {"detail": "Body phải có 'rows' là một danh sách dòng số liệu."},
+            status_code=422,
+        )
+    if len(rows) > _EXTENSION_IMPORT_MAX_ROWS:
+        return JSONResponse(
+            {"detail": f"Một lần gửi tối đa {_EXTENSION_IMPORT_MAX_ROWS} dòng."},
+            status_code=422,
+        )
+
+    errors: list = []
+    n_skipped = 0
+    # Kiểm chứng từng dòng; dòng lỗi bỏ qua, không làm hỏng cả lô.
+    valid: dict = {}  # (tên chuẩn hóa, ngày) -> (số thứ tự, tên, clean, có action_note)
+    for i, row in enumerate(rows, start=1):
+        if not isinstance(row, dict):
+            n_skipped += 1
+            errors.append({"row": i, "errors": ["Dòng phải là một object JSON."]})
+            continue
+        name = row.get("product_name")
+        name = " ".join(name.split()) if isinstance(name, str) else ""
+        row_errors: list = []
+        if not name:
+            row_errors.append("Thiếu tên sản phẩm (product_name).")
+        elif len(name) > 200:
+            row_errors.append("Tên sản phẩm quá dài (tối đa 200 ký tự).")
+        clean, verr = validate_gmv_entry(row)
+        row_errors.extend(f"{k}: {v}" for k, v in verr.items())
+        if row_errors:
+            n_skipped += 1
+            errors.append({"row": i, "product_name": name, "errors": row_errors})
+            continue
+        key = (_norm_product_name(name), clean["date"])
+        if key in valid:
+            prev_row = valid[key][0]
+            n_skipped += 1
+            errors.append({
+                "row": prev_row,
+                "product_name": name,
+                "errors": [f"Trùng sản phẩm + ngày với dòng {i} trong cùng lô "
+                           "— chỉ dòng cuối được ghi."],
+            })
+        valid[key] = (i, name, clean, "action_note" in row)
+
+    products = {_norm_product_name(p["name"]): p for p in db.gmv_list_products()}
+    created_products: list[str] = []
+    n_created = n_updated = 0
+    for _i, name, clean, has_note in sorted(valid.values(), key=lambda v: v[0]):
+        key = _norm_product_name(name)
+        product = products.get(key)
+        if product is None:
+            try:
+                pid = db.gmv_create_product(name)
+                product = db.gmv_get_product(pid)
+                created_products.append(product["name"])
+            except sqlite3.IntegrityError:
+                product = next(
+                    (p for p in db.gmv_list_products()
+                     if _norm_product_name(p["name"]) == key),
+                    None,
+                )
+                if product is None:
+                    n_skipped += 1
+                    errors.append({"row": _i, "product_name": name,
+                                   "errors": ["Không tạo được sản phẩm."]})
+                    continue
+            products[key] = product
+        if not has_note:
+            # Tiện ích không gửi ghi chú thì giữ nguyên ghi chú user đã nhập tay.
+            existing = db.gmv_get_entry_by_product_date(product["id"], clean["date"])
+            if existing is not None:
+                clean = {**clean, "action_note": existing.get("action_note") or ""}
+        _entry, created = db.gmv_upsert_entry(product["id"], clean, "Tiện ích Chrome")
+        if created:
+            n_created += 1
+        else:
+            n_updated += 1
+
+    errors.sort(key=lambda e: e["row"])
+    detail = f"{len(rows)} dòng gửi lên"
+    if created_products:
+        detail += f"; tạo mới {len(created_products)} sản phẩm: " + ", ".join(created_products)
+    db.import_audit_log_add(
+        "tiện ích Chrome", "gmv", n_created, n_updated, n_skipped, detail
+    )
+    return {
+        "created": n_created,
+        "updated": n_updated,
+        "skipped": n_skipped,
+        "errors": errors,
+        "created_products": created_products,
+    }
 
 
 # ------------------------------ báo cáo ngày ------------------------------

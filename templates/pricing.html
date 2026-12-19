@@ -100,6 +100,9 @@
         <span id="revCatSuggest" class="cat-suggest hidden"></span>
       </span>
     </label>
+    <label>% Phí ngành
+      <input type="text" id="revCatRateLabel" class="input" value="—" readonly tabindex="-1">
+    </label>
     <label>% lãi mong muốn
       <input type="number" id="revMargin" class="input" min="-99" max="99.99" step="0.1" value="30">
     </label>
@@ -110,7 +113,8 @@
   </form>
   <div id="revResult" class="hidden">
     <p>Giá bán cần đặt: <strong id="revPrice" class="code-big"></strong>
-      <span class="muted">(biên lãi thực tại giá này: <span id="revMarginReal"></span> · lãi <span id="revProfit"></span>)</span></p>
+      <span class="muted">(biên lãi thực tại giá này: <span id="revMarginReal"></span> · lãi <span id="revProfit"></span>
+      · phí ngành <span id="revCatRateText"></span>)</span></p>
     <div class="table-wrap"><table class="table table-compact">
       <thead><tr><th class="num">Phí ngành</th><th class="num">Phí thanh toán</th><th class="num">Voucher Xtra</th><th class="num">Affiliate</th>
         <th class="num">Quảng cáo</th><th class="num">Thuế</th><th class="num">Vận hành</th><th class="num">Phí cố định</th><th class="num">Tổng chi phí</th></tr></thead>
@@ -251,24 +255,32 @@
     });
   }
 
+  var CAT_NOT_PICKED_MSG = "Chưa chọn ngành hàng — gõ tên ngành rồi bấm chọn " +
+    "trong danh sách gợi ý để lấy đúng % phí ngành.";
+  // Gõ/sửa chữ trong ô tìm ngành mà không bấm chọn gợi ý thì lựa chọn cũ
+  // không còn hiệu lực: xóa mã ẩn + % phí, tránh tính lặng lẽ với phí 0%
+  // (hoặc phí của ngành cũ) trong khi chữ trên ô là ngành khác.
+  function watchCategoryTyping(searchId, codeId, rateLabelId) {
+    $(searchId).addEventListener("input", function () {
+      if ($(searchId).value.trim() !== $(codeId).value) {
+        $(codeId).value = "";
+        $(rateLabelId).value = "—";
+      }
+    });
+  }
+
   bindCategoryPicker("fCatSearch", "fCatSuggest", function (c) {
     $("fCatCode").value = c.code;
     $("fCatSearch").value = c.code;
     $("fCatRateLabel").value = pctText(c.fee_rate);
   });
-  $("fCatSearch").addEventListener("input", function () {
-    if (!$("fCatSearch").value.trim()) {
-      $("fCatCode").value = "";
-      $("fCatRateLabel").value = "—";
-    }
-  });
+  watchCategoryTyping("fCatSearch", "fCatCode", "fCatRateLabel");
   bindCategoryPicker("revCatSearch", "revCatSuggest", function (c) {
     $("revCatCode").value = c.code;
     $("revCatSearch").value = c.code;
+    $("revCatRateLabel").value = pctText(c.fee_rate);
   });
-  $("revCatSearch").addEventListener("input", function () {
-    if (!$("revCatSearch").value.trim()) $("revCatCode").value = "";
-  });
+  watchCategoryTyping("revCatSearch", "revCatCode", "revCatRateLabel");
 
   // ---------- form thêm / sửa ----------
   var DEFAULTS = null;
@@ -404,6 +416,15 @@
 
   $("itemForm").addEventListener("submit", function (ev) {
     ev.preventDefault();
+    // Đã gõ ngành nhưng chưa bấm chọn gợi ý: chặn lưu, tránh phí ngành 0 lặng lẽ.
+    // (Để trống hẳn ô ngành thì vẫn lưu được như cũ, bảng hiện "—".)
+    if ($("fCatSearch").value.trim() && !$("fCatCode").value) {
+      var ferr = $("formError");
+      ferr.textContent = CAT_NOT_PICKED_MSG;
+      ferr.classList.remove("hidden");
+      $("fCatSearch").focus();
+      return;
+    }
     var editId = $("fEditId").value;
     var url = editId ? "/api/pricing/items/" + editId : "/api/pricing/items";
     fetch(url, {
@@ -430,6 +451,15 @@
   // ---------- tính ngược ----------
   $("revForm").addEventListener("submit", function (ev) {
     ev.preventDefault();
+    // Chưa chọn ngành từ gợi ý: chặn tính, không trình bày giá với phí ngành 0%.
+    if (!$("revCatCode").value) {
+      var rerr = $("revError");
+      rerr.textContent = CAT_NOT_PICKED_MSG;
+      rerr.classList.remove("hidden");
+      $("revResult").classList.add("hidden");
+      $("revCatSearch").focus();
+      return;
+    }
     var p = formPayload();
     var payload = {
       cost_price: unformatMoney($("revCost").value),
@@ -456,6 +486,7 @@
       $("revError").classList.add("hidden");
       var c = res.data.calc;
       $("revPrice").textContent = money(res.data.selling_price);
+      $("revCatRateText").textContent = pctText(res.data.category_fee_rate);
       $("revMarginReal").textContent = (c.margin_pct == null ? "—" : c.margin_pct + "%");
       $("revProfit").textContent = money(c.profit);
       $("revBreakdown").innerHTML =
@@ -519,6 +550,9 @@
         var msg = $("settingsMsg");
         if (res.status === 200) {
           DEFAULTS = res.data.settings;
+          // Đổ ngay tham số mới vào form phía trên (máy tính giá ngược lấy
+          // bộ phí từ form đó) — trừ khi đang sửa một sản phẩm dở dang.
+          if (!$("fEditId").value) applyDefaultsToForm();
           msg.textContent = "Đã lưu tham số mặc định.";
           msg.className = "alert alert-ok";
         } else {

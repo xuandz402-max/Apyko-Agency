@@ -272,7 +272,8 @@ def test_staff_without_edit_perm_cannot_create_or_delete(staff_no_edit):
     assert staff_no_edit.get("/api/pricing/items").status_code == 200
     r = staff_no_edit.post(
         "/api/pricing/reverse",
-        json={"cost_price": 100000, "target_margin_pct": 20},
+        json={"cost_price": 100000, "target_margin_pct": 20,
+              "category_code": LAPTOP_CODE},
     )
     assert r.status_code == 200
 
@@ -557,6 +558,7 @@ def test_reverse_api_includes_ads_and_operating(client):
         "/api/pricing/reverse",
         json={
             "cost_price": 90000,
+            "category_code": LAPTOP_CODE,
             "target_margin_pct": 5,
             "pay_rate_pct": 6,
             "voucher_rate_pct": 5.5,
@@ -572,6 +574,8 @@ def test_reverse_api_includes_ads_and_operating(client):
     assert r.status_code == 200
     calc = r.json()["calc"]
     price = r.json()["selling_price"]
+    assert r.json()["category_fee_pct"] == pytest.approx(2.0)  # Laptop 2%
+    assert calc["cat_fee"] == round(price * 0.02)
     assert calc["operating_fee"] == 5000
     assert calc["ads_cost"] == round(price * 0.10)
     assert calc["margin_pct"] >= 5
@@ -582,7 +586,7 @@ def test_reverse_api_includes_ads_and_operating(client):
         {
             "cost_price": 90000,
             "selling_price": price - 1,
-            "category_fee_rate": 0.0,
+            "category_fee_rate": 0.02,
             "pay_rate": 0.06,
             "voucher_rate": 0.055,
             "voucher_cap": 50000,
@@ -648,3 +652,85 @@ def test_category_suggest_portal_and_version_badge():
     assert "getBoundingClientRect" in html
     base = Path("templates/base.html").read_text(encoding="utf-8")
     assert "v{{ app_version }}" in base
+
+
+# ---------- chưa chọn ngành: không tính lặng lẽ với phí ngành 0% ----------
+
+
+def test_validate_require_category_blocks_unpicked():
+    """require_category (máy tính giá ngược): không mã ngành -> lỗi rõ ràng,
+    không lặng lẽ dùng phí ngành 0%. Có mã hợp lệ -> % lấy từ danh mục."""
+    from app.pricing import validate_pricing_payload
+
+    _clean, errors = validate_pricing_payload(
+        {"cost_price": 85000}, require_name=False, require_category=True
+    )
+    assert "category_code" in errors
+    assert "Chưa chọn ngành hàng" in errors["category_code"]
+
+    clean, errors = validate_pricing_payload(
+        {"cost_price": 85000, "category_code": SHAMPOO_CODE},
+        require_name=False,
+        require_category=True,
+    )
+    assert errors == {}
+    assert clean["category_fee_rate"] == pytest.approx(0.208)
+
+    # Không require_category (form thêm sản phẩm phía API) vẫn như cũ:
+    # để trống ngành không lỗi, phí 0 và bảng hiện "—".
+    clean, errors = validate_pricing_payload({"name": "SP không ngành"})
+    assert errors == {}
+    assert clean["category_fee_rate"] == 0.0
+
+
+def test_reverse_api_without_category_blocked(client):
+    """Tính ngược chưa chọn ngành (vd gõ 'HOH -71' không bấm gợi ý -> mã trống)
+    phải bị chặn 422, không trả giá bán tính với phí ngành 0đ."""
+    create_owner(client)
+    r = client.post(
+        "/api/pricing/reverse",
+        json={"cost_price": 85000, "target_margin_pct": 10, "category_code": ""},
+    )
+    assert r.status_code == 422
+    assert "Chưa chọn ngành hàng" in r.json()["errors"]["category_code"]
+    assert "selling_price" not in r.json()
+
+
+def test_reverse_api_with_category_fee_matches_catalog(client):
+    """Chọn ngành đúng: phí ngành > 0 và khớp % danh mục, % hiện trong response."""
+    create_owner(client)
+    r = client.post(
+        "/api/pricing/reverse",
+        json={
+            "cost_price": 85000,
+            "category_code": SHAMPOO_CODE,
+            "target_margin_pct": 10,
+        },
+    )
+    assert r.status_code == 200
+    data = r.json()
+    assert data["category_code"] == SHAMPOO_CODE
+    assert data["category_fee_pct"] == pytest.approx(20.8)
+    assert data["calc"]["cat_fee"] == round(data["selling_price"] * 0.208)
+    assert data["calc"]["cat_fee"] > 0
+
+
+def test_template_blocks_unpicked_category_and_shows_rate():
+    """Cả 2 form: gõ ngành mà chưa chọn gợi ý thì chặn + cảnh báo; sửa chữ
+    sau khi chọn thì xóa mã cũ; máy tính ngược hiện % phí ngành cạnh ô nhập
+    và trong kết quả; lưu Tham số mặc định xong đổ ngay vào form phía trên
+    (máy tính ngược lấy bộ phí từ form đó, gồm Vận hành)."""
+    from pathlib import Path
+
+    html = Path("templates/pricing.html").read_text(encoding="utf-8")
+    assert 'id="revCatRateLabel"' in html
+    assert 'id="revCatRateText"' in html
+    assert "Chưa chọn ngành hàng" in html
+    assert 'watchCategoryTyping("fCatSearch", "fCatCode", "fCatRateLabel")' in html
+    assert 'watchCategoryTyping("revCatSearch", "revCatCode", "revCatRateLabel")' in html
+    # chặn tính ngược khi chưa có mã ngành
+    assert 'if (!$("revCatCode").value)' in html
+    # chặn lưu sản phẩm khi đã gõ ngành mà chưa chọn
+    assert 'if ($("fCatSearch").value.trim() && !$("fCatCode").value)' in html
+    # lưu tham số mặc định xong cập nhật form phía trên (khi không sửa dở)
+    assert 'if (!$("fEditId").value) applyDefaultsToForm();' in html

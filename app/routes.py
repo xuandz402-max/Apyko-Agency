@@ -3616,7 +3616,7 @@ async def api_pricing_reverse(request: Request, user: dict = ApiCanViewPricing):
             status_code=422,
         )
     clean, errors = pricing.validate_pricing_payload(
-        body, _pricing_defaults(), require_name=False
+        body, _pricing_defaults(), require_name=False, require_category=True
     )
     if errors:
         return JSONResponse({"errors": errors}, status_code=422)
@@ -3638,6 +3638,9 @@ async def api_pricing_reverse(request: Request, user: dict = ApiCanViewPricing):
     return {
         "selling_price": price,
         "target_margin_pct": target,
+        "category_code": clean["category_code"],
+        "category_fee_rate": clean["category_fee_rate"],
+        "category_fee_pct": round(clean["category_fee_rate"] * 100, 4),
         "calc": pricing.calc_pricing(calc_in),
     }
 

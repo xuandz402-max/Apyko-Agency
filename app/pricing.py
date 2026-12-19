@@ -242,7 +242,12 @@ def _pct_field(data: dict, field: str, default_rate, errors: dict, label: str) -
     return val / 100
 
 
-def validate_pricing_payload(data, defaults: dict | None = None, require_name: bool = True):
+def validate_pricing_payload(
+    data,
+    defaults: dict | None = None,
+    require_name: bool = True,
+    require_category: bool = False,
+):
     """Kiểm tra payload định giá (dạng NGƯỜI DÙNG) -> (clean, errors).
 
     clean ở dạng DB (rate thập phân, tiền nguyên đồng) — đây là nơi duy
@@ -262,7 +267,9 @@ def validate_pricing_payload(data, defaults: dict | None = None, require_name: b
     clean["name"] = name
 
     # Ngành hàng: có mã hợp lệ -> % phí lấy từ danh mục (như VLOOKUP của sheet),
-    # bỏ qua category_fee_rate_pct gửi kèm. Không có mã -> dùng % gửi kèm/mặc định.
+    # bỏ qua category_fee_rate_pct gửi kèm. Không có mã -> dùng % gửi kèm/mặc định,
+    # TRỪ khi require_category (máy tính giá ngược): chưa chọn ngành từ danh sách
+    # gợi ý thì chặn hẳn, không lặng lẽ tính phí ngành 0% ra giá bán sai.
     code = data.get("category_code")
     code = code.strip() if isinstance(code, str) else ""
     clean["category_code"] = code
@@ -273,6 +280,12 @@ def validate_pricing_payload(data, defaults: dict | None = None, require_name: b
             clean["category_fee_rate"] = 0.0
         else:
             clean["category_fee_rate"] = float(cat["fee_rate"])
+    elif require_category:
+        errors["category_code"] = (
+            "Chưa chọn ngành hàng — gõ tên ngành rồi bấm chọn trong danh sách "
+            "gợi ý để lấy đúng % phí ngành."
+        )
+        clean["category_fee_rate"] = 0.0
     else:
         clean["category_fee_rate"] = _pct_field(
             data,

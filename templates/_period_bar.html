@@ -162,7 +162,10 @@
     root.querySelector("[data-rp-apply]").addEventListener("click", function () {
       if (!selStart) return;
       var end = selEnd || selStart;
-      window.location = base + "?from=" + selStart + "&to=" + end + extra;
+      // Đọc lại data-extra lúc bấm (trang có thể đã đổi sản phẩm tại chỗ
+      // bằng JS và cập nhật thuộc tính này sau khi picker khởi tạo).
+      var extraNow = root.getAttribute("data-extra") || "";
+      window.location = base + "?from=" + selStart + "&to=" + end + extraNow;
     });
     root.querySelector("[data-rp-prev]").addEventListener("click", function () {
       viewMonth = addMonths(viewMonth, -1);

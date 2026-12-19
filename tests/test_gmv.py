@@ -228,3 +228,26 @@ def test_seed_only_when_empty(client):
     db.gmv_create_product("SẢN PHẨM MỚI")
     assert db.gmv_seed_defaults() == 0
     assert len(db.gmv_list_products()) == 6
+
+
+def test_gmv_page_tabs_switch_in_place(client):
+    """Tab sản phẩm đổi tại chỗ bằng JS (không tải lại trang -> không nhảy
+    lên đầu trang): tab có data-product-id, script có switchProduct +
+    pushState giữ ?product_id= trên URL, tab đang xem được đánh dấu active."""
+    create_owner(client)
+    p1 = _make_product(client, "SP MOT")
+    p2 = _make_product(client, "SP HAI")
+    r = client.get(f"/gmv?product_id={p2['id']}")
+    assert r.status_code == 200
+    html = r.text
+    assert 'id="productTabs"' in html
+    assert f'data-product-id="{p1["id"]}"' in html
+    assert f'data-product-id="{p2["id"]}"' in html
+    assert f'class="tab active" data-product-id="{p2["id"]}"' in html
+    assert 'id="activeProductName">SP HAI<' in html
+    # cơ chế chuyển tab tại chỗ + cập nhật URL không tải lại trang
+    assert "function switchProduct" in html
+    assert "history.pushState" in html
+    assert "popstate" in html
+    # href gốc giữ làm dự phòng khi tắt JS / mở tab mới
+    assert f'href="/gmv?product_id={p1["id"]}"' in html

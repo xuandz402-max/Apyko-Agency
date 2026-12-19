@@ -141,9 +141,9 @@
 {% endif %}
 
 <div class="card">
-  <div class="tabs">
+  <div class="tabs" id="productTabs">
     {% for p in products %}
-    <a href="/gmv?product_id={{ p.id }}" class="tab{% if active and p.id == active.id %} active{% endif %}">{{ p.name }}</a>
+    <a href="/gmv?product_id={{ p.id }}" class="tab{% if active and p.id == active.id %} active{% endif %}" data-product-id="{{ p.id }}" data-product-name="{{ p.name }}">{{ p.name }}</a>
     {% endfor %}
     {% if can_edit %}
     <button type="button" class="tab tab-add" id="btnAddProduct">＋ Thêm sản phẩm</button>
@@ -152,7 +152,7 @@
 
   {% if active %}
   <div class="card-head">
-    <h2>{{ active.name }}</h2>
+    <h2 id="activeProductName">{{ active.name }}</h2>
     <div class="row-actions">
       <span id="syncStatus" class="badge badge-todo">Đang tải…</span>
       {% if can_edit %}
@@ -215,14 +215,22 @@
 
 <script>
 (function () {
-  var PRODUCT_ID = {{ active.id if active else 0 }};
+  // Sản phẩm đang xem — đổi tab ngay tại chỗ bằng JS (không tải lại trang,
+  // không nhảy lên đầu trang). URL vẫn cập nhật ?product_id= để F5/chia sẻ
+  // link đúng sản phẩm; link tab giữ href gốc làm dự phòng khi tắt JS.
+  var currentProductId = {{ active.id if active else 0 }};
+  var currentProductName = {{ active.name|tojson if active else '""' }};
   var CAN_EDIT = {{ "true" if can_edit else "false" }};
   var CAN_DELETE = {{ "true" if can_delete else "false" }};
-  if (!PRODUCT_ID) return;
 
   var lastUpdated = null;
+  var loading = false;
+  var reloadQueued = false;
+  var resetEntryForm = null;
   var syncEl = document.getElementById("syncStatus");
   var bodyEl = document.getElementById("gmvBody");
+  var tabsEl = document.getElementById("productTabs");
+  var nameEl = document.getElementById("activeProductName");
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -274,16 +282,18 @@
     bodyEl.innerHTML = entries.map(rowHtml).join("");
   }
 
-  var loading = false;
   function loadEntries() {
-    if (loading) return;
+    if (!currentProductId || !bodyEl) return;
+    if (loading) { reloadQueued = true; return; }
     loading = true;
-    fetch("/api/gmv/products/" + PRODUCT_ID + "/entries", {credentials: "same-origin"})
+    var reqId = currentProductId;
+    fetch("/api/gmv/products/" + reqId + "/entries", {credentials: "same-origin"})
       .then(function (r) {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
       })
       .then(function (data) {
+        if (reqId !== currentProductId) return; // đã chuyển sản phẩm khác
         if (data.last_updated !== lastUpdated) {
           lastUpdated = data.last_updated;
           render(data.entries || []);
@@ -291,11 +301,83 @@
         stamp();
       })
       .catch(function () {
+        if (reqId !== currentProductId) return;
         syncEl.textContent = "Lỗi đồng bộ — thử lại sau 10 giây";
         syncEl.className = "badge badge-need";
       })
-      .finally(function () { loading = false; });
+      .finally(function () {
+        loading = false;
+        if (reloadQueued) { reloadQueued = false; loadEntries(); }
+      });
   }
+
+  // ---- chuyển tab sản phẩm tại chỗ (giữ nguyên vị trí cuộn) ----
+  function tabEls() {
+    return tabsEl ? tabsEl.querySelectorAll("a.tab[data-product-id]") : [];
+  }
+  function updateUrl(id) {
+    var url = new URL(window.location.href);
+    url.searchParams.set("product_id", id);
+    history.pushState({product_id: id}, "", url);
+  }
+  function updateRangePickerProduct(id) {
+    // Bộ chọn khoảng ở đầu trang mang sẵn product_id của sản phẩm cũ —
+    // cập nhật để đổi khoảng xong vẫn ở đúng sản phẩm đang xem.
+    document.querySelectorAll("[data-rp]").forEach(function (root) {
+      root.setAttribute("data-extra", "&product_id=" + id);
+    });
+    document.querySelectorAll("a.rp-preset").forEach(function (a) {
+      var url = new URL(a.href, window.location.href);
+      url.searchParams.set("product_id", id);
+      a.href = url.pathname + url.search;
+    });
+  }
+  function switchProduct(id, name, push) {
+    id = Number(id);
+    if (!id) return;
+    if (id === currentProductId) { if (push) updateUrl(id); return; }
+    currentProductId = id;
+    currentProductName = name || "";
+    tabEls().forEach(function (a) {
+      a.classList.toggle("active", Number(a.getAttribute("data-product-id")) === id);
+    });
+    if (nameEl) nameEl.textContent = currentProductName;
+    if (resetEntryForm) resetEntryForm();
+    lastUpdated = null;
+    if (bodyEl) {
+      bodyEl.innerHTML = "<tr><td colspan=\"15\" class=\"muted\">Đang tải dữ liệu…</td></tr>";
+    }
+    if (syncEl) {
+      syncEl.textContent = "Đang tải…";
+      syncEl.className = "badge badge-todo";
+    }
+    updateRangePickerProduct(id);
+    if (push) updateUrl(id);
+    loadEntries();
+  }
+  if (tabsEl) tabsEl.addEventListener("click", function (ev) {
+    var a = ev.target.closest ? ev.target.closest("a.tab[data-product-id]") : null;
+    if (!a) return;
+    // Ctrl/Cmd/Shift/bấm chuột giữa: để trình duyệt mở tab mới như link thường.
+    if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+    ev.preventDefault();
+    switchProduct(a.getAttribute("data-product-id"),
+                  a.getAttribute("data-product-name"), true);
+  });
+  window.addEventListener("popstate", function () {
+    var id = Number(new URL(window.location.href).searchParams.get("product_id"));
+    var tabs = tabEls();
+    for (var i = 0; i < tabs.length; i++) {
+      if (Number(tabs[i].getAttribute("data-product-id")) === id) {
+        switchProduct(id, tabs[i].getAttribute("data-product-name"), false);
+        return;
+      }
+    }
+    if (tabs.length) {
+      switchProduct(tabs[0].getAttribute("data-product-id"),
+                    tabs[0].getAttribute("data-product-name"), false);
+    }
+  });
 
   // ---- form thêm / sửa dòng ----
   var form = document.getElementById("entryForm");
@@ -330,7 +412,7 @@
       };
       var editId = fEditId.value;
       var url = editId ? "/api/gmv/entries/" + editId
-                       : "/api/gmv/products/" + PRODUCT_ID + "/entries";
+                       : "/api/gmv/products/" + currentProductId + "/entries";
       fetch(url, {
         method: editId ? "PUT" : "POST",
         credentials: "same-origin",
@@ -356,13 +438,14 @@
       clearError();
     }
     btnCancel.addEventListener("click", resetForm);
+    resetEntryForm = resetForm;
 
     bodyEl.addEventListener("click", function (ev) {
       var t = ev.target;
       var editId = t.getAttribute && t.getAttribute("data-edit");
       var delId = t.getAttribute && t.getAttribute("data-del");
       if (editId) {
-        fetch("/api/gmv/products/" + PRODUCT_ID + "/entries", {credentials: "same-origin"})
+        fetch("/api/gmv/products/" + currentProductId + "/entries", {credentials: "same-origin"})
           .then(function (r) { return r.json(); })
           .then(function (data) {
             var e = (data.entries || []).find(function (x) { return String(x.id) === editId; });
@@ -397,7 +480,20 @@
       body: JSON.stringify({name: name.trim()})
     }).then(function (r) {
       if (r.status === 201) return r.json().then(function (p) {
-        window.location = "/gmv?product_id=" + p.id;
+        if (!bodyEl || !tabsEl) {
+          // Chưa có sản phẩm nào trước đó: trang chưa có bảng/form,
+          // tải lại để hiện đầy đủ khu vực sản phẩm đầu tiên.
+          window.location = "/gmv?product_id=" + p.id;
+          return;
+        }
+        var a = document.createElement("a");
+        a.href = "/gmv?product_id=" + p.id;
+        a.className = "tab";
+        a.setAttribute("data-product-id", p.id);
+        a.setAttribute("data-product-name", p.name);
+        a.textContent = p.name;
+        tabsEl.insertBefore(a, btnAdd);
+        switchProduct(p.id, p.name, true);
       });
       return r.json().then(function (d) {
         alert(d.detail || (d.errors && d.errors.name) || "Không tạo được sản phẩm.");
@@ -407,15 +503,24 @@
 
   var btnRename = document.getElementById("btnRenameProduct");
   if (btnRename) btnRename.addEventListener("click", function () {
-    var name = prompt("Tên mới cho sản phẩm:", {{ active.name|tojson if active else '""' }});
+    var name = prompt("Tên mới cho sản phẩm:", currentProductName);
     if (!name || !name.trim()) return;
-    fetch("/api/gmv/products/" + PRODUCT_ID, {
+    var newName = name.trim();
+    fetch("/api/gmv/products/" + currentProductId, {
       method: "PATCH", credentials: "same-origin",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({name: name.trim()})
+      body: JSON.stringify({name: newName})
     }).then(function (r) {
-      if (r.ok) window.location.reload();
-      else r.json().then(function (d) {
+      if (r.ok) {
+        currentProductName = newName;
+        if (nameEl) nameEl.textContent = newName;
+        tabEls().forEach(function (a) {
+          if (Number(a.getAttribute("data-product-id")) === currentProductId) {
+            a.textContent = newName;
+            a.setAttribute("data-product-name", newName);
+          }
+        });
+      } else r.json().then(function (d) {
         alert(d.detail || (d.errors && d.errors.name) || "Không đổi tên được.");
       });
     });
@@ -424,10 +529,23 @@
   var btnDelP = document.getElementById("btnDeleteProduct");
   if (btnDelP) btnDelP.addEventListener("click", function () {
     if (!confirm("Xóa sản phẩm này và TOÀN BỘ dòng dữ liệu của nó?")) return;
-    fetch("/api/gmv/products/" + PRODUCT_ID, {method: "DELETE", credentials: "same-origin"})
+    var deletedId = currentProductId;
+    fetch("/api/gmv/products/" + deletedId, {method: "DELETE", credentials: "same-origin"})
       .then(function (r) {
-        if (r.ok || r.status === 404) window.location = "/gmv";
-        else alert("Không xóa được sản phẩm.");
+        if (!(r.ok || r.status === 404)) {
+          alert("Không xóa được sản phẩm.");
+          return;
+        }
+        tabEls().forEach(function (a) {
+          if (Number(a.getAttribute("data-product-id")) === deletedId) a.remove();
+        });
+        var rest = tabEls();
+        if (rest.length) {
+          switchProduct(rest[0].getAttribute("data-product-id"),
+                        rest[0].getAttribute("data-product-name"), true);
+        } else {
+          window.location = "/gmv";
+        }
       });
   });
 

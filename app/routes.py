@@ -2364,6 +2364,7 @@ def api_gmv_extension_token_regenerate(user: dict = ApiOwner):
 # trong DB thì cập nhật dòng cũ; trùng trong cùng một lô gửi thì dòng
 # CUỐI thắng, dòng trước bị bỏ qua (khớp _mark_duplicates của nạp file).
 _EXTENSION_IMPORT_MAX_ROWS = 5000
+_EXTENSION_AUDIT_MAX_PRODUCT_NAMES = 50
 
 
 @router.post("/api/import/gmv")
@@ -2460,7 +2461,14 @@ async def api_import_gmv(request: Request):
     errors.sort(key=lambda e: e["row"])
     detail = f"{len(rows)} dòng gửi lên"
     if created_products:
-        detail += f"; tạo mới {len(created_products)} sản phẩm: " + ", ".join(created_products)
+        shown_products = created_products[:_EXTENSION_AUDIT_MAX_PRODUCT_NAMES]
+        detail += (
+            f"; tạo mới {len(created_products)} sản phẩm: "
+            + ", ".join(shown_products)
+        )
+        remaining_products = len(created_products) - len(shown_products)
+        if remaining_products:
+            detail += f", và {remaining_products} sản phẩm nữa"
     db.import_audit_log_add(
         "tiện ích Chrome", "gmv", n_created, n_updated, n_skipped, detail
     )

@@ -1,5 +1,7 @@
 """Đầu nhận số GMV từ tiện ích Chrome: mã kết nối + POST /api/import/gmv + CORS hẹp."""
 
+import json
+import math
 import re
 
 from conftest import activate, create_owner, create_staff, login, logout
@@ -24,8 +26,12 @@ def _owner_token(client) -> str:
 
 
 def _post_import(client, rows, token=None):
-    headers = {"X-Apyko-Token": token} if token is not None else {}
-    return client.post("/api/import/gmv", json={"rows": rows}, headers=headers)
+    headers = {"Content-Type": "application/json"}
+    if token is not None:
+        headers["X-Apyko-Token"] = token
+    # allow_nan để gửi đúng các literal NaN/Infinity mà client JSON lỏng có thể gửi.
+    body = json.dumps({"rows": rows}, allow_nan=True)
+    return client.post("/api/import/gmv", content=body, headers=headers)
 
 
 def test_import_requires_valid_token(client):
@@ -93,6 +99,38 @@ def test_import_bad_row_skipped_good_row_saved(client):
     assert not any(p["name"] == "SP LỖI" for p in products)
 
 
+def test_import_non_finite_and_huge_numbers_skipped_good_row_saved(client):
+    create_owner(client)
+    token = _owner_token(client)
+    invalid_rows = [
+        {**ROW, "product_name": "SP NAN XEM", "views": math.nan},
+        {**ROW, "product_name": "SP INF CLICK", "clicks": math.inf},
+        {**ROW, "product_name": "SP HUGE DON", "conversions": 10**30},
+        {**ROW, "product_name": "SP NAN DOANH THU", "revenue_vnd": math.nan},
+        {**ROW, "product_name": "SP INF CHI PHI", "ad_cost": math.inf},
+        {**ROW, "product_name": "SP HUGE DOANH THU", "revenue_vnd": 10**30},
+        {**ROW, "product_name": "SP HUGE CHI PHI", "ad_cost": 10**30},
+    ]
+
+    r = _post_import(client, [*invalid_rows, ROW], token=token)
+
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["created"] == 1
+    assert data["skipped"] == len(invalid_rows)
+    assert [e["row"] for e in data["errors"]] == list(range(1, len(invalid_rows) + 1))
+    reasons = " ".join(
+        reason for error in data["errors"] for reason in error["errors"]
+    )
+    for field in ("views", "clicks", "conversions", "revenue_vnd", "ad_cost"):
+        assert f"{field}:" in reasons
+    assert "hữu hạn" in reasons
+
+    products = client.get("/api/gmv/products").json()["products"]
+    assert any(p["name"] == "Lenamuse_05/12" for p in products)
+    assert not any(p["name"].startswith("SP ") for p in products)
+
+
 def test_import_duplicate_in_same_batch_last_wins(client):
     """Khớp nạp file: trùng sản phẩm + ngày trong cùng lô -> dòng cuối thắng."""
     create_owner(client)
@@ -120,6 +158,20 @@ def test_regenerate_token_kills_old_token(client):
     logout(client)
     assert _post_import(client, [ROW], token=old_token).status_code == 401
     assert _post_import(client, [ROW], token=new_token).status_code == 200
+
+
+def test_token_masked_by_default_but_copy_uses_real_token(client):
+    create_owner(client)
+    html = client.get("/gmv").text
+    token = _owner_token(client)
+
+    input_tag = re.search(r'<input[^>]*id="extensionToken"[^>]*>', html)
+    assert input_tag, "Không thấy ô mã kết nối"
+    assert 'type="password"' in input_tag.group(0)
+    assert f'value="{token}"' in input_tag.group(0)
+    assert 'id="btnToggleToken"' in html
+    assert "Hiện mã" in html
+    assert "navigator.clipboard.writeText(input.value)" in html
 
 
 def test_token_card_and_regenerate_owner_only(client):
@@ -151,6 +203,27 @@ def test_import_audit_log_written(client):
     assert latest["created_count"] == 1
     assert latest["updated_count"] == 0
     assert latest["skipped_count"] == 1
+
+
+def test_import_audit_detail_limits_created_product_names(client):
+    create_owner(client)
+    token = _owner_token(client)
+    rows = [
+        {**ROW, "product_name": f"SP-AUDIT-{i:03d}"}
+        for i in range(1, 56)
+    ]
+    data = _post_import(client, rows, token=token).json()
+    assert data["created"] == 55
+    assert len(data["created_products"]) == 55
+
+    from app import database as db
+
+    detail = db.import_audit_log_list(1)[0]["detail"]
+    assert "tạo mới 55 sản phẩm" in detail
+    assert "SP-AUDIT-001" in detail
+    assert "SP-AUDIT-050" in detail
+    assert "SP-AUDIT-051" not in detail
+    assert "và 5 sản phẩm nữa" in detail
 
 
 def test_cors_only_for_extension_import_path(client):

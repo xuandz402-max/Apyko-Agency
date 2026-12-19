@@ -81,9 +81,10 @@
     trong tiện ích là số liệu GMV Max tự gửi về trang này, khỏi xuất file nạp tay.</p>
   <div class="form form-inline">
     <label class="grow">Mã kết nối
-      <input type="text" id="extensionToken" class="input" value="{{ extension_token }}" readonly>
+      <input type="password" id="extensionToken" class="input" value="{{ extension_token }}" readonly autocomplete="off">
     </label>
     <div class="form-actions">
+      <button type="button" class="btn btn-ghost btn-sm" id="btnToggleToken" aria-pressed="false">Hiện mã</button>
       <button type="button" class="btn btn-primary btn-sm" id="btnCopyToken">📋 Sao chép mã</button>
       <button type="button" class="btn btn-ghost btn-sm" id="btnRegenToken">Tạo mã mới</button>
     </div>
@@ -93,15 +94,30 @@
 <script>
 (function () {
   var input = document.getElementById("extensionToken");
+  var toggle = document.getElementById("btnToggleToken");
   var msg = document.getElementById("extensionTokenMsg");
+  function setTokenVisible(visible) {
+    input.type = visible ? "text" : "password";
+    toggle.textContent = visible ? "Ẩn mã" : "Hiện mã";
+    toggle.setAttribute("aria-pressed", visible ? "true" : "false");
+  }
+  toggle.addEventListener("click", function () {
+    setTokenVisible(input.type === "password");
+  });
   document.getElementById("btnCopyToken").addEventListener("click", function () {
     function done() { msg.textContent = "Đã sao chép mã — dán vào tiện ích APYKO trên Chrome."; }
+    function fallbackCopy() {
+      var wasMasked = input.type === "password";
+      if (wasMasked) input.type = "text";
+      input.select();
+      document.execCommand("copy");
+      if (wasMasked) input.type = "password";
+      done();
+    }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(input.value).then(done, function () {
-        input.select(); document.execCommand("copy"); done();
-      });
+      navigator.clipboard.writeText(input.value).then(done, fallbackCopy);
     } else {
-      input.select(); document.execCommand("copy"); done();
+      fallbackCopy();
     }
   });
   document.getElementById("btnRegenToken").addEventListener("click", function () {
@@ -114,6 +130,7 @@
       return r.json();
     }).then(function (data) {
       input.value = data.token;
+      setTokenVisible(false);
       msg.textContent = "Đã tạo mã mới — dán mã này vào tiện ích APYKO trên Chrome.";
     }).catch(function () {
       msg.textContent = "Không tạo được mã mới — thử lại sau.";

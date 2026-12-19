@@ -10,6 +10,7 @@ Toàn bộ tiền tệ tính bằng VNĐ:
 Chia cho 0 → None (UI hiển thị "—"), giống IFERROR trong sheet.
 """
 
+import math
 import re
 from datetime import datetime
 
@@ -32,6 +33,10 @@ _MONEY_FIELDS = {
     "revenue_vnd": "Doanh thu (VNĐ)",
     "ad_cost": "Chi phí quảng cáo (VNĐ)",
 }
+# Trần một dòng/ngày của một sản phẩm: đủ rộng cho số liệu thật nhưng chặn
+# giá trị cực đoan trước khi ghi SQLite (tránh tràn INTEGER/lỗi giữa lô).
+_MAX_COUNT = 1_000_000_000
+_MAX_MONEY_VND = 1_000_000_000_000
 
 
 def _num(value) -> float:
@@ -103,22 +108,40 @@ def validate_gmv_entry(data: dict) -> tuple:
     for field, label in _INT_FIELDS.items():
         try:
             val = _num(data.get(field))
+        except OverflowError:
+            errors[field] = (
+                f"{label} phải là số nguyên hữu hạn từ 0 đến "
+                f"{_MAX_COUNT:,}.".replace(",", ".")
+            )
+            continue
         except (TypeError, ValueError):
             errors[field] = f"{label} phải là số nguyên >= 0."
             continue
-        if val < 0 or not val.is_integer():
-            errors[field] = f"{label} phải là số nguyên >= 0."
+        if not math.isfinite(val) or val < 0 or val > _MAX_COUNT or not val.is_integer():
+            errors[field] = (
+                f"{label} phải là số nguyên hữu hạn từ 0 đến "
+                f"{_MAX_COUNT:,}.".replace(",", ".")
+            )
         else:
             clean[field] = int(val)
 
     for field, label in _MONEY_FIELDS.items():
         try:
             val = _num(_strip_thousand_seps(data.get(field)))
+        except OverflowError:
+            errors[field] = (
+                f"{label} phải là số hữu hạn từ 0 đến "
+                f"{_MAX_MONEY_VND:,}.".replace(",", ".")
+            )
+            continue
         except (TypeError, ValueError):
             errors[field] = f"{label} phải là số >= 0."
             continue
-        if val < 0:
-            errors[field] = f"{label} phải là số >= 0."
+        if not math.isfinite(val) or val < 0 or val > _MAX_MONEY_VND:
+            errors[field] = (
+                f"{label} phải là số hữu hạn từ 0 đến "
+                f"{_MAX_MONEY_VND:,}.".replace(",", ".")
+            )
         else:
             clean[field] = round(val, 2)
 

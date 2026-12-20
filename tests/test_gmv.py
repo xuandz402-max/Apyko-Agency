@@ -251,3 +251,9 @@ def test_gmv_page_tabs_switch_in_place(client):
     assert "popstate" in html
     # href gốc giữ làm dự phòng khi tắt JS / mở tab mới
     assert f'href="/gmv?product_id={p1["id"]}"' in html
+    # ô ngày gõ tay + nút lùi/tiến 1 ngày; lưu xong giữ nguyên ngày vừa nhập
+    assert 'id="btnDatePrev"' in html and "\u22121 ngày" in html
+    assert 'id="btnDateNext"' in html and "+1 ngày" in html
+    assert "DateVN.addDays(iso, delta)" in html
+    assert "resetForm(payload.date)" in html
+    assert "resetForm(true)" in html

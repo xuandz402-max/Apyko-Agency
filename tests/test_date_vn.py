@@ -50,13 +50,18 @@ def test_daily_page_uses_vn_date_inputs(client):
 
 def test_gmv_page_uses_vn_date_inputs(client):
     create_owner(client)
-    # Ô ngày VN nằm ở form nhập dòng — form chỉ hiện khi đã có sản phẩm
+    # Ô ngày form GMV gõ tay thuần túy (user chốt 20/12): không mặt nạ
+    # date-vn, nhận cả khoảng ngày gộp theo kỳ; vẫn không dùng ô date
+    # native. Các trang khác giữ mặt nạ date-vn như cũ.
     from app import database as db
 
     db.gmv_create_product("SP DATE VN")
     r = client.get("/gmv")
     assert r.status_code == 200
-    _assert_vn_date_page(r.text)
+    assert 'type="date"' not in r.text
+    assert 'id="fDate"' in r.text
+    assert 'placeholder="DD/MM/YYYY hoặc 19/12 - 26/12"' in r.text
+    assert 'id="fDate"\n             class="input date-vn"' not in r.text
 
 
 def test_checklist_pages_use_vn_date_inputs(client):

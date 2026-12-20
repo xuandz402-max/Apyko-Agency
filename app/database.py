@@ -153,6 +153,7 @@ CREATE TABLE IF NOT EXISTS gmv_entries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     product_id INTEGER NOT NULL REFERENCES gmv_products(id) ON DELETE CASCADE,
     date TEXT NOT NULL,
+    end_date TEXT,
     views INTEGER NOT NULL DEFAULT 0,
     clicks INTEGER NOT NULL DEFAULT 0,
     conversions INTEGER NOT NULL DEFAULT 0,
@@ -161,7 +162,7 @@ CREATE TABLE IF NOT EXISTS gmv_entries (
     action_note TEXT DEFAULT '',
     updated_by TEXT DEFAULT '',
     updated_at TEXT NOT NULL,
-    UNIQUE (product_id, date)
+    UNIQUE (product_id, date, end_date)
 );
 CREATE TABLE IF NOT EXISTS daily_reports (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -799,6 +800,48 @@ def _migrate_gmv_currency_vnd(conn) -> None:
     )
 
 
+def _migrate_gmv_end_date(conn) -> None:
+    """Thêm cột end_date cho gmv_entries của DB cũ (idempotent).
+
+    Dòng gộp theo kỳ (tuần/tháng) lưu ngày bắt đầu ở `date`, ngày kết thúc
+    ở `end_date`; dòng 1 ngày để end_date trống (NULL). Khóa trùng đổi từ
+    UNIQUE(product_id, date) sang UNIQUE(product_id, date, end_date) để
+    dòng khoảng và dòng ngày đơn cùng ngày bắt đầu không đè nhau — SQLite
+    không sửa được UNIQUE tại chỗ nên dựng lại bảng, chép nguyên dữ liệu cũ
+    (end_date = NULL). Chạy sau _migrate_gmv_currency_vnd để cột tiền đã
+    mang tên revenue_vnd.
+    """
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(gmv_entries)").fetchall()}
+    if not cols or "end_date" in cols:
+        return
+    conn.execute(
+        "CREATE TABLE gmv_entries_new ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " product_id INTEGER NOT NULL REFERENCES gmv_products(id) ON DELETE CASCADE,"
+        " date TEXT NOT NULL,"
+        " end_date TEXT,"
+        " views INTEGER NOT NULL DEFAULT 0,"
+        " clicks INTEGER NOT NULL DEFAULT 0,"
+        " conversions INTEGER NOT NULL DEFAULT 0,"
+        " revenue_vnd REAL NOT NULL DEFAULT 0,"
+        " ad_cost REAL NOT NULL DEFAULT 0,"
+        " action_note TEXT DEFAULT '',"
+        " updated_by TEXT DEFAULT '',"
+        " updated_at TEXT NOT NULL,"
+        " UNIQUE (product_id, date, end_date))"
+    )
+    conn.execute(
+        "INSERT INTO gmv_entries_new (id, product_id, date, end_date, views,"
+        " clicks, conversions, revenue_vnd, ad_cost, action_note, updated_by,"
+        " updated_at)"
+        " SELECT id, product_id, date, NULL, views, clicks, conversions,"
+        " revenue_vnd, ad_cost, action_note, updated_by, updated_at"
+        " FROM gmv_entries"
+    )
+    conn.execute("DROP TABLE gmv_entries")
+    conn.execute("ALTER TABLE gmv_entries_new RENAME TO gmv_entries")
+
+
 def _migrate_pricing_operating_cost(conn) -> None:
     """Thêm cột operating_cost vào pricing_items của DB cũ (idempotent):
     chi phí vận hành cố định/đơn, nhập tay theo từng sản phẩm."""
@@ -1092,6 +1135,7 @@ def init_db() -> None:
         _migrate_order_imports_columns(conn)
         _migrate_pricing_operating_cost(conn)
         _migrate_gmv_currency_vnd(conn)
+        _migrate_gmv_end_date(conn)
         _migrate_sidebar_grants(conn)
     pricing_seed_settings()
     cskh_seed_defaults()
@@ -1383,7 +1427,8 @@ def gmv_delete_product(product_id: int) -> bool:
 def gmv_list_entries(product_id: int) -> list:
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT * FROM gmv_entries WHERE product_id = ? ORDER BY date ASC", (product_id,)
+            "SELECT * FROM gmv_entries WHERE product_id = ?"
+            " ORDER BY date ASC, end_date ASC", (product_id,)
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -1429,12 +1474,17 @@ def _invalidate_ceo_caches() -> None:
 
 
 def gmv_upsert_entry(product_id: int, data: dict, updated_by: str) -> tuple:
-    """Thêm dòng theo ngày; ngày đã tồn tại thì cập nhật. Trả về (entry, created)."""
+    """Thêm dòng theo ngày/khoảng ngày; trùng sản phẩm + ngày đầu + ngày
+    cuối thì cập nhật. Dòng khoảng (end_date có giá trị) và dòng ngày đơn
+    (end_date trống) cùng ngày bắt đầu là hai dòng khác nhau, không đè
+    nhau. Trả về (entry, created)."""
     now = _utcnow()
+    end_date = data.get("end_date") or None
     with get_conn() as conn:
         existing = conn.execute(
-            "SELECT id FROM gmv_entries WHERE product_id = ? AND date = ?",
-            (product_id, data["date"]),
+            "SELECT id FROM gmv_entries WHERE product_id = ? AND date = ?"
+            " AND end_date IS ?",
+            (product_id, data["date"], end_date),
         ).fetchone()
         if existing is not None:
             conn.execute(
@@ -1457,12 +1507,14 @@ def gmv_upsert_entry(product_id: int, data: dict, updated_by: str) -> tuple:
             created = False
         else:
             cur = conn.execute(
-                "INSERT INTO gmv_entries (product_id, date, views, clicks, conversions,"
-                " revenue_vnd, ad_cost, action_note, updated_by, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO gmv_entries (product_id, date, end_date, views, clicks,"
+                " conversions, revenue_vnd, ad_cost, action_note, updated_by,"
+                " updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     product_id,
                     data["date"],
+                    end_date,
                     data["views"],
                     data["clicks"],
                     data["conversions"],
@@ -1481,14 +1533,35 @@ def gmv_upsert_entry(product_id: int, data: dict, updated_by: str) -> tuple:
 
 
 def gmv_update_entry(entry_id: int, data: dict, updated_by: str) -> dict | None:
-    """Sửa dòng theo id. Raise sqlite3.IntegrityError nếu đổi ngày gây trùng."""
+    """Sửa dòng theo id. Raise sqlite3.IntegrityError nếu đổi ngày gây trùng.
+
+    Kiểm trùng tường minh theo (product_id, date, end_date): UNIQUE của
+    SQLite coi NULL là khác nhau nên không tự chặn hai dòng ngày đơn
+    (end_date trống) cùng ngày."""
+    end_date = data.get("end_date") or None
     with get_conn() as conn:
+        current = conn.execute(
+            "SELECT product_id FROM gmv_entries WHERE id = ?", (entry_id,)
+        ).fetchone()
+        if current is None:
+            return None
+        conflict = conn.execute(
+            "SELECT id FROM gmv_entries WHERE product_id = ? AND date = ?"
+            " AND end_date IS ? AND id != ?",
+            (current["product_id"], data["date"], end_date, entry_id),
+        ).fetchone()
+        if conflict is not None:
+            raise sqlite3.IntegrityError(
+                "UNIQUE constraint failed: gmv_entries.product_id,"
+                " gmv_entries.date, gmv_entries.end_date"
+            )
         cur = conn.execute(
-            "UPDATE gmv_entries SET date = ?, views = ?, clicks = ?, conversions = ?,"
-            " revenue_vnd = ?, ad_cost = ?, action_note = ?,"
+            "UPDATE gmv_entries SET date = ?, end_date = ?, views = ?, clicks = ?,"
+            " conversions = ?, revenue_vnd = ?, ad_cost = ?, action_note = ?,"
             " updated_by = ?, updated_at = ? WHERE id = ?",
             (
                 data["date"],
+                data.get("end_date") or None,
                 data["views"],
                 data["clicks"],
                 data["conversions"],
@@ -1519,9 +1592,12 @@ def gmv_delete_entry(entry_id: int) -> bool:
 
 
 def gmv_get_entry_by_product_date(product_id: int, date: str) -> dict | None:
+    """Dòng NGÀY ĐƠN của sản phẩm tại ngày đó (end_date trống) — đường nạp
+    tiện ích/Excel chỉ đụng dòng ngày đơn, không lấy nhầm dòng khoảng."""
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT * FROM gmv_entries WHERE product_id = ? AND date = ?",
+            "SELECT * FROM gmv_entries WHERE product_id = ? AND date = ?"
+            " AND end_date IS NULL",
             (product_id, date),
         ).fetchone()
     return dict(row) if row is not None else None

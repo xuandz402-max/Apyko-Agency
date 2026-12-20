@@ -105,6 +105,29 @@ def validate_gmv_entry(data: dict) -> tuple:
     except ValueError:
         errors["date"] = "Ngày phải đúng định dạng YYYY-MM-DD và là ngày hợp lệ."
 
+    # Ngày kết thúc cho dòng gộp theo kỳ (tuần/tháng): trống = dòng 1 ngày.
+    # Đường nạp tiện ích/Excel không gửi end_date nên hành vi cũ giữ nguyên.
+    raw_end = data.get("end_date")
+    raw_end = raw_end.strip() if isinstance(raw_end, str) else raw_end
+    if raw_end in (None, ""):
+        clean["end_date"] = None
+    elif not isinstance(raw_end, str):
+        errors["end_date"] = "Ngày kết thúc phải đúng định dạng YYYY-MM-DD và là ngày hợp lệ."
+    else:
+        try:
+            datetime.strptime(raw_end, "%Y-%m-%d")
+        except ValueError:
+            errors["end_date"] = (
+                "Ngày kết thúc phải đúng định dạng YYYY-MM-DD và là ngày hợp lệ."
+            )
+        else:
+            if "date" in clean and raw_end < clean["date"]:
+                errors["end_date"] = "Ngày kết thúc phải từ ngày bắt đầu trở đi."
+            elif "date" in clean and raw_end == clean["date"]:
+                clean["end_date"] = None  # khoảng 1 ngày = dòng ngày đơn
+            else:
+                clean["end_date"] = raw_end
+
     for field, label in _INT_FIELDS.items():
         try:
             val = _num(data.get(field))

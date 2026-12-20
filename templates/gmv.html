@@ -168,14 +168,9 @@
   <form id="entryForm" class="form form-inline card-flat" autocomplete="off">
     <input type="hidden" id="fEditId" value="">
     <label>Ngày
-      <span class="date-stepper">
-        <button type="button" class="btn btn-secondary btn-sm" id="btnDatePrev"
-                title="Lùi 1 ngày" aria-label="Lùi 1 ngày">−1 ngày</button>
-        <input inputmode="numeric" placeholder="DD/MM/YYYY" type="text" id="fDate"
-               class="input date-vn" aria-label="Ngày" required>
-        <button type="button" class="btn btn-secondary btn-sm" id="btnDateNext"
-                title="Tiến 1 ngày" aria-label="Tiến 1 ngày">+1 ngày</button>
-      </span>
+      <input inputmode="numeric" placeholder="DD/MM/YYYY hoặc 19/12 - 26/12" type="text" id="fDate"
+             class="input" aria-label="Ngày" required
+             title="Một ngày: 18/12/2026. Khoảng ngày gộp theo kỳ: 19/12/2026 - 26/12/2026 hoặc 19/12 - 26/12">
     </label>
     <label>Lượt xem
       <input type="number" id="fViews" class="input" min="0" step="1" value="0">
@@ -264,7 +259,9 @@
       if (CAN_DELETE) ops += "<button type=\"button\" class=\"btn btn-danger btn-sm\" data-del=\"" + e.id + "\">Xóa</button>";
       ops += "</td>";
     }
-    return "<tr><td class=\"nowrap\">" + esc(e.date) + "</td>"
+    var dateText = DateVN.toDisplay(e.date);
+    if (e.end_date) dateText += " - " + DateVN.toDisplay(e.end_date);
+    return "<tr><td class=\"nowrap\">" + esc(dateText) + "</td>"
       + "<td class=\"num\">" + num(e.views, 0) + "</td>"
       + "<td class=\"num\">" + num(e.clicks, 0) + "</td>"
       + "<td class=\"num\">" + pct(c.ctr) + "</td>"
@@ -399,8 +396,6 @@
         fEditId = document.getElementById("fEditId"),
         btnSubmit = document.getElementById("btnSubmitEntry"),
         btnCancel = document.getElementById("btnCancelEdit"),
-        btnDatePrev = document.getElementById("btnDatePrev"),
-        btnDateNext = document.getElementById("btnDateNext"),
         formError = document.getElementById("formError");
     fDate.value = DateVN.toDisplay(DateVN.todayISO());
 
@@ -416,13 +411,72 @@
       fDate.removeAttribute("aria-invalid");
       if (fDate.setCustomValidity) fDate.setCustomValidity("");
     }
-    // Lùi/tiến nhanh 1 ngày để điền bù theo tuần/tháng. Ngày đang gõ sai
-    // thì báo rõ và giữ nguyên, không tự đổi sang ngày khác.
-    function stepDate(delta) {
-      var iso = DateVN.toISO(fDate.value);
-      if (!iso) {
-        var msg = "Ngày \"" + fDate.value + "\" không đúng. " +
-                  "Hãy nhập dạng DD/MM/YYYY (ngày/tháng/năm) và là ngày có thật.";
+    // Ô ngày gõ tay thuần túy (không mặt nạ date-vn): user tự gõ một ngày
+    // "18/12/2026" hoặc khoảng ngày gộp theo kỳ "19/12/2026 - 26/12/2026"
+    // (dạng ngắn "19/12 - 26/12" cũng nhận, năm suy theo năm hiện tại/năm
+    // của đầu còn lại). Hệ thống không tự sửa chữ khi đang gõ; chỉ kiểm
+    // chứng lúc lưu — sai định dạng / ngày không có thật / khoảng ngược /
+    // năm mơ hồ thì báo rõ tại form, không lưu, không tự đổi ngày.
+    function parseManualDate(raw) {
+      var s = String(raw || "").trim();
+      function part(text) {
+        var full = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+        if (full) return {d: +full[1], m: +full[2], y: +full[3]};
+        var short = /^(\d{1,2})\/(\d{1,2})$/.exec(text);
+        if (short) return {d: +short[1], m: +short[2], y: null};
+        return null;
+      }
+      function toISO(p) {
+        if (!DateVN.isRealDate(p.y, p.m, p.d)) return null;
+        return p.y + "-" + (p.m < 10 ? "0" : "") + p.m + "-" +
+               (p.d < 10 ? "0" : "") + p.d;
+      }
+      var pieces = s.split(/\s*[-–—]\s*/);
+      if (pieces.length === 1) {
+        var one = part(pieces[0]);
+        if (!one || one.y == null) return null;
+        var isoOne = toISO(one);
+        return isoOne ? {date: isoOne, endDate: null} : null;
+      }
+      if (pieces.length !== 2) return null;
+      var a = part(pieces[0]), b = part(pieces[1]);
+      if (!a || !b) return null;
+      var shortForm = a.y == null || b.y == null;
+      if (a.y == null && b.y == null) {
+        a.y = b.y = new Date().getFullYear();
+      } else if (a.y == null) {
+        a.y = b.y;
+      } else if (b.y == null) {
+        b.y = a.y;
+      }
+      var startISO = toISO(a), endISO = toISO(b);
+      if (!startISO || !endISO) return null;
+      if (endISO < startISO) {
+        // Dạng ngắn qua năm (vd 28/12 - 03/01) năm mơ hồ: không đoán,
+        // yêu cầu gõ đủ năm. Dạng đầy đủ thì là khoảng ngược thật.
+        return {error: shortForm
+          ? "Khoảng ngày \"" + s + "\" chưa rõ năm. Hãy gõ đủ năm, " +
+            "ví dụ 28/12/2026 - 03/01/2027."
+          : "Ngày kết thúc phải từ ngày bắt đầu trở đi."};
+      }
+      return {date: startISO, endDate: endISO === startISO ? null : endISO};
+    }
+    fDate.addEventListener("input", function () {
+      fDate.classList.remove("input-invalid");
+      fDate.removeAttribute("aria-invalid");
+      if (fDate.setCustomValidity) fDate.setCustomValidity("");
+    });
+
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      clearError();
+      var rawDate = fDate.value.trim();
+      var parsed = parseManualDate(rawDate);
+      if (!parsed || parsed.error) {
+        var msg = (parsed && parsed.error) ||
+          ("Ngày \"" + fDate.value + "\" không đúng. Hãy nhập một ngày " +
+           "DD/MM/YYYY (ví dụ 18/12/2026) hoặc khoảng ngày " +
+           "(ví dụ 19/12 - 26/12) và là ngày có thật.");
         fDate.classList.add("input-invalid");
         fDate.setAttribute("aria-invalid", "true");
         if (fDate.setCustomValidity) fDate.setCustomValidity(msg);
@@ -431,24 +485,13 @@
         fDate.select();
         return;
       }
-      clearError();
-      setFormDate(DateVN.addDays(iso, delta));
-    }
-    if (btnDatePrev) btnDatePrev.addEventListener("click", function () { stepDate(-1); });
-    if (btnDateNext) btnDateNext.addEventListener("click", function () { stepDate(1); });
-
-    form.addEventListener("submit", function (ev) {
-      ev.preventDefault();
-      clearError();
       var payload = {
-        date: fDate.value,
+        date: parsed.date,
+        end_date: parsed.endDate,
         views: fViews.value, clicks: fClicks.value, conversions: fConv.value,
         revenue_vnd: unformatMoney(fRevenue.value), ad_cost: unformatMoney(fCost.value),
         action_note: fNote.value
       };
-      // date-vn.js đã đổi ô ngày sang ISO ở phase capture; hiện lại
-      // DD/MM/YYYY ngay để lưu lỗi user vẫn sửa tay tiếp được.
-      if (payload.date) fDate.value = DateVN.toDisplay(payload.date);
       var editId = fEditId.value;
       var url = editId ? "/api/gmv/entries/" + editId
                        : "/api/gmv/products/" + currentProductId + "/entries";
@@ -458,7 +501,7 @@
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify(payload)
       }).then(function (r) {
-        if (r.ok) { resetForm(payload.date); lastUpdated = null; loadEntries(); return; }
+        if (r.ok) { resetForm(rawDate); lastUpdated = null; loadEntries(); return; }
         return r.json().then(function (data) {
           var errs = data.errors || {};
           var first = Object.keys(errs)[0];
@@ -467,20 +510,21 @@
       }).catch(function () { showError("Không gửi được — kiểm tra mạng."); });
     });
 
-    // keepDate: ISO của dòng vừa lưu, hoặc true để giữ ngày đang hiện
-    // (chuyển sản phẩm nhập tiếp cùng ngày). Không truyền -> hôm nay
-    // (nút Hủy sửa). Các ô số liệu luôn xóa như cũ.
+    // keepDate: chuỗi ngày user vừa gõ/lưu, hoặc true để giữ ngày đang
+    // hiện (chuyển sản phẩm nhập tiếp cùng ngày). Không truyền -> hôm nay
+    // (nút Hủy sửa). Các ô số liệu luôn xóa như cũ. Ngày giữ nguyên văn
+    // như user gõ, không tự chuẩn hóa.
     function resetForm(keepDate) {
       var rawDate = fDate.value;
-      var dateToKeep = keepDate === true ? DateVN.toISO(rawDate)
-                       : (typeof keepDate === "string" ? DateVN.toISO(keepDate) : null);
       fEditId.value = "";
       fViews.value = 0; fClicks.value = 0; fConv.value = 0;
       fRevenue.value = 0; fCost.value = 0; fNote.value = "";
-      if (keepDate === true && rawDate.trim() && !dateToKeep) {
-        fDate.value = rawDate;  // ngày đang gõ dở/sai: giữ để user sửa tiếp
+      if (keepDate === true) {
+        fDate.value = rawDate;
+      } else if (typeof keepDate === "string" && keepDate) {
+        fDate.value = keepDate;
       } else {
-        setFormDate(dateToKeep || DateVN.todayISO());
+        setFormDate(DateVN.todayISO());
       }
       btnSubmit.textContent = "＋ Thêm dòng";
       btnCancel.classList.add("hidden");
@@ -500,7 +544,9 @@
             var e = (data.entries || []).find(function (x) { return String(x.id) === editId; });
             if (!e) return;
             fEditId.value = e.id;
-            fDate.value = DateVN.toDisplay(e.date); fViews.value = e.views; fClicks.value = e.clicks;
+            fDate.value = DateVN.toDisplay(e.date) +
+              (e.end_date ? " - " + DateVN.toDisplay(e.end_date) : "");
+            fViews.value = e.views; fClicks.value = e.clicks;
             fConv.value = e.conversions; fRevenue.value = fmtThousand(e.revenue_vnd);
             fCost.value = fmtThousand(e.ad_cost); fNote.value = e.action_note || "";
             btnSubmit.textContent = "💾 Cập nhật";

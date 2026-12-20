@@ -255,9 +255,6 @@ button { border-radius: 999px; }
   font-size: 12px; font-weight: 600; color: var(--muted); }
 .form-inline .grow { flex: 1 1 220px; }
 .form-inline .input { min-width: 110px; }
-.date-stepper { display: flex; gap: 6px; align-items: center; }
-.date-stepper .input { width: 128px; min-width: 128px; }
-.date-stepper .btn { padding: 6px 10px; white-space: nowrap; }
 .form-inline .form-actions { display: flex; gap: 8px; align-items: center; }
 .sync-note { font-size: 13px; color: var(--muted); margin-top: 10px; }
 .nowrap { white-space: nowrap; }

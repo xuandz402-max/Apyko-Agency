@@ -251,9 +251,123 @@ def test_gmv_page_tabs_switch_in_place(client):
     assert "popstate" in html
     # href gốc giữ làm dự phòng khi tắt JS / mở tab mới
     assert f'href="/gmv?product_id={p1["id"]}"' in html
-    # ô ngày gõ tay + nút lùi/tiến 1 ngày; lưu xong giữ nguyên ngày vừa nhập
-    assert 'id="btnDatePrev"' in html and "\u22121 ngày" in html
-    assert 'id="btnDateNext"' in html and "+1 ngày" in html
-    assert "DateVN.addDays(iso, delta)" in html
-    assert "resetForm(payload.date)" in html
+    # ô ngày gõ tay thuần túy: không mặt nạ date-vn, không nút lùi/tiến
+    # ngày; kiểm chứng lúc lưu, lưu xong giữ nguyên ngày vừa nhập
+    assert 'id="fDate"' in html
+    assert 'id="fDate"\n             class="input date-vn"' not in html
+    assert 'id="btnDatePrev"' not in html
+    assert 'id="btnDateNext"' not in html
+    assert "function parseManualDate" in html
+    assert "end_date: parsed.endDate" in html
+    assert "e.end_date" in html  # bảng hiện khoảng + sửa dòng khoảng
+    assert "resetForm(rawDate)" in html
     assert "resetForm(true)" in html
+
+
+def test_validate_range_entry():
+    """Dòng gộp theo kỳ: end_date hợp lệ giữ nguyên; khoảng ngược/ngày
+    không có thật bị chặn; không gửi end_date -> dòng ngày đơn (None)."""
+    clean, errors = validate_gmv_entry(
+        _entry("2026-12-19", end_date="2026-12-26")
+    )
+    assert errors == {}
+    assert clean["date"] == "2026-12-19"
+    assert clean["end_date"] == "2026-12-26"
+
+    clean, errors = validate_gmv_entry(_entry("2026-12-19"))
+    assert errors == {}
+    assert clean["end_date"] is None
+
+    _, errors = validate_gmv_entry(_entry("2026-12-26", end_date="2026-12-19"))
+    assert "end_date" in errors
+    _, errors = validate_gmv_entry(_entry("2026-12-19", end_date="2026-13-32"))
+    assert "end_date" in errors
+
+
+def test_range_entry_coexists_with_single_day(client):
+    """Dòng khoảng và dòng ngày đơn cùng ngày bắt đầu không đè nhau;
+    gửi lại cùng khoảng thì cập nhật dòng khoảng, dòng đơn giữ nguyên."""
+    create_owner(client)
+    p = _make_product(client, "SP KY")
+    url = f"/api/gmv/products/{p['id']}/entries"
+
+    r = client.post(url, json=_entry("2026-12-19", views=100))
+    assert r.status_code == 201, r.text
+    assert r.json()["end_date"] is None
+
+    r = client.post(url, json=_entry("2026-12-19", end_date="2026-12-26",
+                                     views=7000))
+    assert r.status_code == 201, r.text
+    assert r.json()["date"] == "2026-12-19"
+    assert r.json()["end_date"] == "2026-12-26"
+    range_id = r.json()["id"]
+
+    # gửi lại cùng khoảng -> cập nhật, không tạo dòng mới
+    r = client.post(url, json=_entry("2026-12-19", end_date="2026-12-26",
+                                     views=8000))
+    assert r.status_code == 200, r.text
+    assert r.json()["id"] == range_id
+    assert r.json()["views"] == 8000
+
+    entries = client.get(url).json()["entries"]
+    assert len(entries) == 2
+    by_end = {e["end_date"]: e for e in entries}
+    assert by_end[None]["views"] == 100  # dòng ngày đơn không bị đè
+    assert by_end["2026-12-26"]["views"] == 8000
+
+    # sửa dòng khoảng qua PUT giữ đúng khoảng; khoảng sai bị chặn 422
+    r = client.put(f"/api/gmv/entries/{range_id}",
+                   json=_entry("2026-12-19", end_date="2026-12-27", views=9000))
+    assert r.status_code == 200, r.text
+    assert r.json()["end_date"] == "2026-12-27"
+    r = client.post(url, json=_entry("2026-12-26", end_date="2026-12-19"))
+    assert r.status_code == 422
+    assert "end_date" in r.json()["errors"]
+
+
+def test_migrate_gmv_end_date_old_db(tmp_path):
+    """DB cũ (chưa có end_date, UNIQUE product+date): migration dựng lại
+    bảng, giữ nguyên dữ liệu, sau đó dòng khoảng + ngày đơn cùng tồn tại."""
+    import sqlite3
+
+    from app.database import _migrate_gmv_end_date
+
+    conn = sqlite3.connect(tmp_path / "old.db")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(
+        """
+        CREATE TABLE gmv_products (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);
+        CREATE TABLE gmv_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL REFERENCES gmv_products(id)
+                ON DELETE CASCADE,
+            date TEXT NOT NULL,
+            views INTEGER NOT NULL DEFAULT 0,
+            clicks INTEGER NOT NULL DEFAULT 0,
+            conversions INTEGER NOT NULL DEFAULT 0,
+            revenue_vnd REAL NOT NULL DEFAULT 0,
+            ad_cost REAL NOT NULL DEFAULT 0,
+            action_note TEXT DEFAULT '',
+            updated_by TEXT DEFAULT '',
+            updated_at TEXT NOT NULL,
+            UNIQUE (product_id, date));
+        INSERT INTO gmv_products VALUES (1, 'SP CU', '2026-01-01');
+        INSERT INTO gmv_entries (product_id, date, views, updated_at)
+            VALUES (1, '2026-12-19', 100, '2026-12-19');
+        """
+    )
+    _migrate_gmv_end_date(conn)
+    _migrate_gmv_end_date(conn)  # idempotent: chạy lại không sao
+    rows = conn.execute("SELECT * FROM gmv_entries").fetchall()
+    assert len(rows) == 1
+    assert rows[0]["views"] == 100
+    assert rows[0]["end_date"] is None
+    # dòng khoảng cùng ngày bắt đầu chèn được, không đụng khóa trùng
+    conn.execute(
+        "INSERT INTO gmv_entries (product_id, date, end_date, views, updated_at)"
+        " VALUES (1, '2026-12-19', '2026-12-26', 7000, '2026-12-26')"
+    )
+    assert conn.execute("SELECT COUNT(*) FROM gmv_entries").fetchone()[0] == 2
+    conn.close()

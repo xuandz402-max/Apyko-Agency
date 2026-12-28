@@ -95,6 +95,26 @@ def test_product_crud(client):
     assert r.status_code == 404
 
 
+def test_gmv_page_empty_state_add_first_product(client):
+    """0 sản phẩm: nút thêm phải có handler sống (script không lỗi cú pháp).
+
+    Hồi quy 28/12: chuỗi dự phòng '""' trong template bị Jinja autoescape
+    thành &#34;&#34; làm chết toàn bộ script, bấm "+ Thêm sản phẩm"
+    không có tác dụng khi danh sách trống.
+    """
+    create_owner(client)
+    html = client.get("/gmv").text
+    assert "Chưa có sản phẩm nào" in html
+    assert 'id="btnAddProduct"' in html
+    assert 'var currentProductName = "";' in html
+    assert "&#34;" not in html.split("currentProductName")[1].split(";")[0]
+
+    p = _make_product(client, "SP ĐẦU TIÊN")
+    html = client.get(f"/gmv?product_id={p['id']}").text
+    assert "SP ĐẦU TIÊN" in html
+    assert 'id="entryForm"' in html
+
+
 def test_entry_upsert_same_date_updates(client):
     create_owner(client)
     p = _make_product(client)

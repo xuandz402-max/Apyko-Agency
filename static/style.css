@@ -507,3 +507,34 @@ input.input-invalid { border-color: #DC2626; box-shadow: 0 0 0 1px #DC2626; }
 .stat-note { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.5; }
 .ord-filter { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 14px; }
 .ord-filter label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+
+/* ---------- thẻ nguyên tắc đầu Dashboard CEO ---------- */
+.principle-card { display: flex; align-items: center; gap: 20px;
+  border-left: 6px solid var(--mint); }
+.principle-text { flex: 1 1 auto; min-width: 0; }
+.principle-title { margin: 0 0 10px; font-size: 21px; line-height: 1.3; color: var(--brand); }
+.principle-lines { margin: 0; padding: 0; list-style: none;
+  font-size: 16px; line-height: 1.65; color: var(--ink); }
+.principle-lines strong { color: var(--mint); }
+.principle-thumb { flex: 0 0 auto; width: 230px; max-width: 100%; padding: 0;
+  border: 1px solid var(--line); border-radius: 12px; background: #fff;
+  cursor: zoom-in; overflow: hidden; text-align: center; }
+.principle-thumb img { display: block; width: 100%; height: auto; }
+.principle-thumb-hint { display: block; padding: 5px 8px; font-size: 12.5px;
+  font-weight: 600; color: var(--brand-dark); background: var(--brand-soft); }
+.mindmap-lightbox { position: fixed; inset: 0; z-index: 1000;
+  background: rgba(16, 41, 60, 0.88); display: flex;
+  align-items: center; justify-content: center; padding: 20px; }
+.mindmap-lightbox[hidden] { display: none; }
+.mindmap-lightbox img { max-width: 100%; max-height: 100%; width: auto; height: auto;
+  border-radius: 12px; background: #fff; }
+.mindmap-close { position: absolute; top: 14px; right: 14px; width: 42px; height: 42px;
+  border: 0; border-radius: 50%; background: var(--mint); color: #fff;
+  font-size: 18px; font-weight: 700; cursor: pointer; }
+@media (max-width: 720px) {
+  .principle-card { flex-direction: column; align-items: stretch; gap: 14px; }
+  .principle-title { font-size: 19px; }
+  .principle-lines { font-size: 15px; }
+  .principle-thumb { width: 100%; }
+  .mindmap-lightbox { padding: 10px; }
+}

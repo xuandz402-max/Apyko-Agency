@@ -239,3 +239,23 @@ def test_overview_gmv_stale_and_roas_alerts(client):
     # GMV tổng hôm nay chỉ tính entry hôm nay của SP TOT: 2.650.000₫
     assert ov["gmv_today"]["revenue_vnd"] == 500 * 5300
     assert ov["gmv_today"]["roas"] == 5.0
+
+
+def test_ceo_principle_card_with_mindmap_at_top(client):
+    """Thẻ nguyên tắc + ảnh mindmap ở đầu Dashboard CEO (user duyệt 29/12)."""
+    create_owner(client)
+    r = client.get("/ceo")
+    assert r.status_code == 200
+    html = r.text
+    assert "Kho vững \u2013 Tâm an \u2013 Quyết định bằng số" in html
+    assert "tồn kho, hoàn hàng, giao hàng" in html
+    assert "không đổi giá khi chưa đủ ngày đọc số" in html
+    assert "test đang chạy và việc nhỏ hôm nay" in html
+    assert "/static/mind-map-shop-chu-o-giua-chu-to.png" in html
+    # Thẻ nằm ở đầu trang, trước tiêu đề Dashboard CEO và các thẻ số liệu
+    assert html.index("principle-card") < html.index("Dashboard CEO</h1>")
+    assert html.index("principle-card") < html.index("Khoảng ngày đang xem")
+    # Ảnh tĩnh phục vụ được thật
+    img = client.get("/static/mind-map-shop-chu-o-giua-chu-to.png")
+    assert img.status_code == 200
+    assert img.headers["content-type"].startswith("image/png")

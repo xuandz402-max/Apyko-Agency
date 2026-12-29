@@ -3,6 +3,29 @@
 {% from "_period_bar.html" import range_picker %}
 {% block title %}Dashboard CEO · {{ app_name }}{% endblock %}
 {% block content %}
+<div class="card principle-card">
+  <div class="principle-text">
+    <h2 class="principle-title">Kho vững – Tâm an – Quyết định bằng số</h2>
+    <ul class="principle-lines">
+      <li><strong>Thân</strong> = tồn kho, hoàn hàng, giao hàng</li>
+      <li><strong>Tâm</strong> = không đổi giá khi chưa đủ ngày đọc số</li>
+      <li><strong>Trí</strong> = test đang chạy và việc nhỏ hôm nay</li>
+    </ul>
+  </div>
+  <button type="button" class="principle-thumb" id="mindmapOpen"
+          aria-label="Phóng to ảnh sơ đồ tư duy nguyên tắc vận hành shop">
+    <img src="/static/mind-map-shop-chu-o-giua-chu-to.png?v={{ app_version }}"
+         alt="Sơ đồ tư duy nguyên tắc vận hành shop" loading="lazy">
+    <span class="principle-thumb-hint">Bấm để phóng to</span>
+  </button>
+</div>
+<div class="mindmap-lightbox" id="mindmapLightbox" hidden role="dialog" aria-modal="true"
+     aria-label="Ảnh sơ đồ tư duy nguyên tắc vận hành shop">
+  <button type="button" class="mindmap-close" id="mindmapClose" aria-label="Đóng ảnh">✕</button>
+  <img src="/static/mind-map-shop-chu-o-giua-chu-to.png?v={{ app_version }}"
+       alt="Sơ đồ tư duy nguyên tắc vận hành shop">
+</div>
+
 <div class="page-head">
   <h1>👑 Dashboard CEO</h1>
   <p class="muted">Tổng quan toàn hệ thống theo khoảng ngày đã chọn — số thật từ Báo cáo ngày, GMV Max Shopee và Daily Checklist.</p>
@@ -121,6 +144,30 @@
   }
   tickClock();
   setInterval(tickClock, 30000);
+
+  // ---- phóng to ảnh sơ đồ tư duy trong thẻ nguyên tắc ----
+  var openBtn = document.getElementById("mindmapOpen");
+  var lightbox = document.getElementById("mindmapLightbox");
+  var closeBtn = document.getElementById("mindmapClose");
+  function closeLightbox() {
+    if (!lightbox) return;
+    lightbox.hidden = true;
+    document.body.style.overflow = "";
+  }
+  if (openBtn && lightbox) {
+    openBtn.addEventListener("click", function () {
+      lightbox.hidden = false;
+      document.body.style.overflow = "hidden";
+      if (closeBtn) closeBtn.focus();
+    });
+    lightbox.addEventListener("click", function (e) {
+      if (e.target === lightbox) closeLightbox();
+    });
+    if (closeBtn) closeBtn.addEventListener("click", closeLightbox);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !lightbox.hidden) closeLightbox();
+    });
+  }
 })();
 </script>
 {% endblock %}

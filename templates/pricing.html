@@ -8,10 +8,15 @@
   <p class="muted">Bảng tính giá bán Shopee theo file "Dự tính giá bán": chọn ngành hàng (2.904 ngành)
     để tự điền % phí ngành, nhập giá vốn + giá bán — app tính từng khoản phí, tổng chi phí,
     lãi/lỗ và % biên lãi. Tổng chi phí = Giá vốn + Phí ngành + Phí thanh toán + Phí Voucher Xtra
-    (có trần) + Phí Affiliate + Phí cố định/đơn (Pi Ship + Hạ tầng) + Tiền quảng cáo + Thuế khấu trừ
+    (có trần) + Phí Affiliate + Phí cố định/đơn (Pi Ship + Hạ tầng) + Tiền quảng cáo + Thuế khấu trừ + VAT trên phí (phí ngành/thanh toán/Voucher Xtra)
     + Chi phí vận hành (đ/đơn, tự điền từ Tham số mặc định).</p>
+  <p class="muted"><strong>VAT trên phí:</strong> ô riêng, mặc định 0% để không tự đổi số cũ. Từ 01/01/2027 nếu bảng phí Shopee bạn dùng chưa gồm VAT trên phí, hãy nhập % VAT Shopee áp dụng (thường kiểm tra lại trên bảng phí/đối soát) vào Tham số mặc định và từng sản phẩm; thuế khấu trừ 1,5% trên giá bán là khoản khác. Bảng % phí ngành trong app là dữ liệu đóng gói, chưa có ngày hiệu lực — đối chiếu ngành cấp 3 thật trước khi chốt giá.</p>
+  <p class="muted"><strong>Đây là cách tính biên lãi chi tiết</strong> và là số trang LenaMuse ưu tiên dùng. Trang Sản phẩm chỉ là ước tính nhanh theo % phí tự khai nên có thể khác. Giá bán ở đây phải là <strong>giá khách trả sau voucher shop</strong> nếu bạn đã trừ voucher khi chốt giá; đừng trừ voucher shop thêm lần nữa trong các ô phí. Ô Voucher Xtra là phí chương trình Shopee, khác voucher shop tự tạo.</p>
 </div>
 
+{% if operating_cost_mismatch %}
+<div class="alert alert-error"><strong>Vận hành/đơn đang lệch hai nơi:</strong> Tham số mặc định Định giá là {{ "{:,.0f}".format(pricing_operating_cost).replace(",", ".") }}đ/đơn, còn hồ sơ LenaMuse là {{ "{:,.0f}".format(profile_operating_cost).replace(",", ".") }}đ/đơn. App không tự sửa dữ liệu của bạn. Biên lãi Định giá dùng số ở Định giá; hãy thống nhất một số ở cả hai nơi nếu đây là cùng một chi phí.</div>
+{% endif %}
 <div class="card">
   <div class="card-head">
     <h2 id="formTitle">Thêm sản phẩm &amp; tính giá</h2>
@@ -56,6 +61,9 @@
     <label>% Thuế khấu trừ
       <input type="number" id="fTaxRate" class="input" min="0" max="100" step="0.01" value="1.5">
     </label>
+    <label>% VAT trên phí
+      <input type="number" id="fVatRate" class="input" min="0" max="100" step="0.01" value="0">
+    </label>
     <label>Pi Ship (đ/đơn)
       <input type="text" inputmode="numeric" id="fPiShip" class="input money" value="2.700">
     </label>
@@ -66,8 +74,12 @@
       <input type="text" inputmode="numeric" id="fOpCost" class="input money" value="0">
     </label>
     <div class="form-actions">
+      {% if can_edit %}
       <button type="submit" class="btn btn-primary btn-sm" id="btnSubmitItem">＋ Thêm &amp; tính</button>
       <button type="button" class="btn btn-ghost btn-sm hidden" id="btnCancelEdit">Hủy sửa</button>
+      {% else %}
+      <span class="muted">Bạn chỉ có quyền xem Định giá — không thêm/sửa được sản phẩm. Vẫn dùng được mục tính giá bán theo % lãi ở dưới.</span>
+      {% endif %}
       <button type="button" class="btn btn-ghost btn-sm" id="btnDefaults">Đổ tham số mặc định</button>
     </div>
     <div id="formError" class="alert alert-error hidden"></div>
@@ -77,14 +89,14 @@
     <thead><tr>
       <th>Tên sản phẩm</th><th>Ngành hàng</th><th class="num">% phí ngành</th><th class="num">Giá vốn</th><th class="num">Giá bán</th>
       <th class="num">Phí ngành</th><th class="num">Phí thanh toán</th><th class="num">Voucher Xtra</th><th class="num">Affiliate</th>
-      <th class="num">Quảng cáo</th><th class="num">Thuế</th><th class="num">Vận hành</th><th class="num">Phí cố định</th><th class="num">Tổng chi phí</th>
+      <th class="num">Quảng cáo</th><th class="num">Thuế</th><th class="num">VAT phí</th><th class="num">Vận hành</th><th class="num">Phí cố định</th><th class="num">Tổng chi phí</th>
       <th class="num">Lãi/Lỗ</th><th class="num">% biên lãi</th>{% if can_edit or can_delete %}<th></th>{% endif %}
     </tr></thead>
     <tbody id="itemsBody">
-      <tr><td colspan="17" class="muted">Đang tải dữ liệu…</td></tr>
+      <tr><td colspan="18" class="muted">Đang tải dữ liệu…</td></tr>
     </tbody>
   </table></div>
-  <p class="sync-note">Phí Voucher Xtra = MIN(giá bán x %, trần). Lãi/Lỗ = Giá bán − Tổng chi phí. Giá bán = 0 thì % biên lãi hiển thị "—".</p>
+  <p class="sync-note"><strong>Lưu ý số 0:</strong> Quảng cáo, Voucher Xtra hoặc Affiliate để 0% nghĩa là <strong>chưa tính khoản đó</strong>, không phải chắc chắn không phát sinh. Chỉ kết luận lãi khi đã điền đủ các khoản shop thật sự chịu. Phí Voucher Xtra = MIN(giá bán x %, trần). Lãi/Lỗ = Giá bán − Tổng chi phí. Giá bán = 0 thì % biên lãi hiển thị "—".</p>
 </div>
 
 <div class="card">
@@ -117,7 +129,7 @@
       · phí ngành <span id="revCatRateText"></span>)</span></p>
     <div class="table-wrap"><table class="table table-compact">
       <thead><tr><th class="num">Phí ngành</th><th class="num">Phí thanh toán</th><th class="num">Voucher Xtra</th><th class="num">Affiliate</th>
-        <th class="num">Quảng cáo</th><th class="num">Thuế</th><th class="num">Vận hành</th><th class="num">Phí cố định</th><th class="num">Tổng chi phí</th></tr></thead>
+        <th class="num">Quảng cáo</th><th class="num">Thuế</th><th class="num">VAT phí</th><th class="num">Vận hành</th><th class="num">Phí cố định</th><th class="num">Tổng chi phí</th></tr></thead>
       <tbody><tr id="revBreakdown"></tr></tbody>
     </table></div>
     <p class="sync-note">Bộ phí dùng theo tham số đang điền ở form thêm sản phẩm phía trên (mặc định từ mục Tham số mặc định).</p>
@@ -128,31 +140,34 @@
   <div class="card-head"><h2>⚙ Tham số mặc định</h2></div>
   <form id="settingsForm" class="form form-inline card-flat" autocomplete="off">
     <label>% Phí thanh toán
-      <input type="number" id="sPayRate" class="input" min="0" max="100" step="0.01">
+      <input {% if not can_settings %}readonly{% endif %} type="number" id="sPayRate" class="input" min="0" max="100" step="0.01">
     </label>
     <label>% Voucher Xtra
-      <input type="number" id="sVoucherRate" class="input" min="0" max="100" step="0.01">
+      <input {% if not can_settings %}readonly{% endif %} type="number" id="sVoucherRate" class="input" min="0" max="100" step="0.01">
     </label>
     <label>Trần Voucher (đ)
-      <input type="text" inputmode="numeric" id="sVoucherCap" class="input money">
+      <input {% if not can_settings %}readonly{% endif %} type="text" inputmode="numeric" id="sVoucherCap" class="input money">
     </label>
     <label>% Affiliate
-      <input type="number" id="sAffiliateRate" class="input" min="0" max="100" step="0.01">
+      <input {% if not can_settings %}readonly{% endif %} type="number" id="sAffiliateRate" class="input" min="0" max="100" step="0.01">
     </label>
     <label>% Quảng cáo
-      <input type="number" id="sAdsRate" class="input" min="0" max="100" step="0.01">
+      <input {% if not can_settings %}readonly{% endif %} type="number" id="sAdsRate" class="input" min="0" max="100" step="0.01">
     </label>
     <label>Pi Ship (đ/đơn)
-      <input type="text" inputmode="numeric" id="sPiShip" class="input money">
+      <input {% if not can_settings %}readonly{% endif %} type="text" inputmode="numeric" id="sPiShip" class="input money">
     </label>
     <label>Hạ tầng (đ/đơn)
-      <input type="text" inputmode="numeric" id="sInfra" class="input money">
+      <input {% if not can_settings %}readonly{% endif %} type="text" inputmode="numeric" id="sInfra" class="input money">
     </label>
     <label>Vận hành (đ/đơn)
-      <input type="text" inputmode="numeric" id="sOpCost" class="input money">
+      <input {% if not can_settings %}readonly{% endif %} type="text" inputmode="numeric" id="sOpCost" class="input money">
     </label>
     <label>% Thuế khấu trừ
-      <input type="number" id="sTaxRate" class="input" min="0" max="100" step="0.01">
+      <input {% if not can_settings %}readonly{% endif %} type="number" id="sTaxRate" class="input" min="0" max="100" step="0.01">
+    </label>
+    <label>% VAT trên phí
+      <input {% if not can_settings %}readonly{% endif %} type="number" id="sVatRate" class="input" min="0" max="100" step="0.01">
     </label>
     {% if can_settings %}
     <div class="form-actions">
@@ -292,6 +307,7 @@
     $("fAffiliateRate").value = DEFAULTS.affiliate_rate_pct;
     $("fAdsRate").value = DEFAULTS.ads_rate_pct;
     $("fTaxRate").value = DEFAULTS.tax_rate_pct;
+    $("fVatRate").value = DEFAULTS.vat_on_fees_rate_pct;
     $("fPiShip").value = fmtThousand(DEFAULTS.pi_ship);
     $("fInfra").value = fmtThousand(DEFAULTS.infra_fee);
     $("fOpCost").value = fmtThousand(DEFAULTS.operating_cost);
@@ -309,6 +325,7 @@
       affiliate_rate_pct: $("fAffiliateRate").value,
       ads_rate_pct: $("fAdsRate").value,
       tax_rate_pct: $("fTaxRate").value,
+      vat_on_fees_rate_pct: $("fVatRate").value,
       pi_ship: unformatMoney($("fPiShip").value),
       infra_fee: unformatMoney($("fInfra").value),
       operating_cost: unformatMoney($("fOpCost").value)
@@ -344,6 +361,7 @@
     $("fAffiliateRate").value = Math.round(it.affiliate_rate * 10000) / 100;
     $("fAdsRate").value = Math.round(it.ads_rate * 10000) / 100;
     $("fTaxRate").value = Math.round(it.tax_rate * 10000) / 100;
+    $("fVatRate").value = Math.round((it.vat_on_fees_rate || 0) * 10000) / 100;
     $("fPiShip").value = fmtThousand(it.pi_ship);
     $("fInfra").value = fmtThousand(it.infra_fee);
     $("fOpCost").value = fmtThousand(it.operating_cost || 0);
@@ -368,6 +386,7 @@
       "<td class=\"num\">" + money(c.affiliate_fee) + "</td>" +
       "<td class=\"num\">" + money(c.ads_cost) + "</td>" +
       "<td class=\"num\">" + money(c.tax_fee) + "</td>" +
+      "<td class=\"num\">" + money(c.vat_fee) + "</td>" +
       "<td class=\"num\">" + money(c.operating_fee) + "</td>" +
       "<td class=\"num\">" + money(c.fixed_fee) + "</td>" +
       "<td class=\"num\"><strong>" + money(c.total_cost) + "</strong></td>" +
@@ -470,6 +489,7 @@
       affiliate_rate_pct: p.affiliate_rate_pct,
       ads_rate_pct: p.ads_rate_pct,
       tax_rate_pct: p.tax_rate_pct,
+      vat_on_fees_rate_pct: p.vat_on_fees_rate_pct,
       pi_ship: p.pi_ship,
       infra_fee: p.infra_fee,
       operating_cost: p.operating_cost,
@@ -496,6 +516,7 @@
         "<td class=\"num\">" + money(c.affiliate_fee) + "</td>" +
         "<td class=\"num\">" + money(c.ads_cost) + "</td>" +
         "<td class=\"num\">" + money(c.tax_fee) + "</td>" +
+        "<td class=\"num\">" + money(c.vat_fee) + "</td>" +
         "<td class=\"num\">" + money(c.operating_fee) + "</td>" +
         "<td class=\"num\">" + money(c.fixed_fee) + "</td>" +
         "<td class=\"num\"><strong>" + money(c.total_cost) + "</strong></td>";
@@ -519,8 +540,9 @@
         $("sInfra").value = fmtThousand(s.infra_fee);
         $("sOpCost").value = fmtThousand(s.operating_cost);
         $("sTaxRate").value = s.tax_rate_pct;
+        $("sVatRate").value = s.vat_on_fees_rate_pct;
         if (!CAN_SETTINGS) {
-          ["sPayRate", "sVoucherRate", "sVoucherCap", "sAffiliateRate", "sAdsRate", "sPiShip", "sInfra", "sOpCost", "sTaxRate"]
+          ["sPayRate", "sVoucherRate", "sVoucherCap", "sAffiliateRate", "sAdsRate", "sPiShip", "sInfra", "sOpCost", "sTaxRate", "sVatRate"]
             .forEach(function (id) { $(id).disabled = true; });
         }
         applyDefaultsToForm();
@@ -538,7 +560,8 @@
         pi_ship: unformatMoney($("sPiShip").value),
         infra_fee: unformatMoney($("sInfra").value),
         operating_cost: unformatMoney($("sOpCost").value),
-        tax_rate_pct: $("sTaxRate").value
+        tax_rate_pct: $("sTaxRate").value,
+        vat_on_fees_rate_pct: $("sVatRate").value
       };
       fetch("/api/pricing/settings", {
         method: "PUT",

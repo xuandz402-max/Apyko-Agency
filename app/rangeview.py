@@ -59,6 +59,8 @@ def range_label(start: str, end: str) -> str:
     """Nhãn khoảng kiểu Shopee: "DD/MM - DD/MM/YYYY" (1 ngày -> "DD/MM/YYYY")."""
     if start == end:
         return _fmt_dmy(start)
+    if start[:4] != end[:4]:
+        return f"{_fmt_dmy(start)} - {_fmt_dmy(end)}"
     return f"{start[8:10]}/{start[5:7]} - {_fmt_dmy(end)}"
 
 
@@ -72,16 +74,25 @@ def resolve_range(params, today: str, default: str = "last7") -> dict:
     if default not in PRESET_LABELS:
         default = "last7"
     cur = None
-    if params:
+    notice = ""
+    today_d = date.fromisoformat(today)
+    if params and (params.get("from") or params.get("to")):
         d_from = _parse_iso(params.get("from"))
         d_to = _parse_iso(params.get("to"))
-        if (
-            d_from is not None
-            and d_to is not None
-            and d_to >= d_from
-            and (d_to - d_from).days + 1 <= MAX_DAYS
-        ):
-            cur = (d_from.isoformat(), d_to.isoformat())
+        if d_from is None or d_to is None:
+            notice = "Khoảng ngày chưa hợp lệ nên app đã quay về khoảng mặc định."
+        elif d_to < d_from:
+            notice = "Ngày kết thúc trước ngày bắt đầu nên app đã quay về khoảng mặc định."
+        elif (d_to - d_from).days + 1 > MAX_DAYS:
+            notice = "Khoảng xem tối đa 366 ngày nên app đã quay về khoảng mặc định."
+        else:
+            if d_from > today_d:
+                notice = "Khoảng xem nằm hoàn toàn ở tương lai nên app đã quay về khoảng mặc định."
+            else:
+                if d_to > today_d:
+                    d_to = today_d
+                    notice = "Ngày kết thúc ở tương lai đã được kẹp về hôm nay."
+                cur = (d_from.isoformat(), d_to.isoformat())
     if cur is None:
         cur = preset_range(default, today)
 
@@ -125,4 +136,5 @@ def resolve_range(params, today: str, default: str = "last7") -> dict:
         "presets": presets,
         "today": today,
         "capped": False,
+        "notice": notice,
     }

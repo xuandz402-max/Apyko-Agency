@@ -7,7 +7,7 @@ Server tự tính:
 """
 
 import re
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 MONEY_FIELDS = {
     "rev_product": "Doanh thu Thẻ sản phẩm",
@@ -90,9 +90,13 @@ def validate_daily_report(data: dict) -> tuple:
     raw_date = raw_date.strip() if isinstance(raw_date, str) else ""
     try:
         parsed = datetime.strptime(raw_date, "%Y-%m-%d").date()
-        max_date = date.today() + timedelta(days=1)
-        if parsed > max_date:
-            errors["date"] = "Ngày không được vượt quá ngày mai."
+        # Ngày vận hành theo giờ Việt Nam (UTC+7), không theo múi giờ máy chủ.
+        today_vn = datetime.now(timezone(timedelta(hours=7))).date()
+        if parsed > today_vn:
+            errors["date"] = (
+                "Ngày báo cáo không được ở tương lai theo giờ Việt Nam. "
+                "Hãy chọn hôm nay hoặc ngày đã qua."
+            )
         else:
             clean["date"] = raw_date
     except ValueError:

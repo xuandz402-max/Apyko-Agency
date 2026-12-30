@@ -10,7 +10,7 @@
 </div>
 
 {% if prev_import %}
-<div class="alert">⚠️ File này (cùng nội dung) đã được nhập trước đây ở đợt #{{ prev_import.id }} ({{ prev_import.imported_at[:16].replace("T", " ") }}). Nếu xác nhận nhập lại, chống trùng theo dòng sẽ chặn ghi trùng — số đơn và doanh thu không tăng thêm.</div>
+<div class="alert">⚠️ File này (cùng nội dung) đã được nhập trước đây ở đợt #{{ prev_import.id }} ({{ prev_import.imported_at[:16].replace("T", " ") }}). Nếu xác nhận nhập lại, dòng giống hệt sẽ bỏ qua; dòng đã đổi trạng thái/tiền/phí sẽ cập nhật, không nhân đôi đơn.</div>
 {% endif %}
 {% if col_warnings %}
 <div class="alert">⚠️ Cột thiếu/khác dự kiến: {{ col_warnings|join(", ") }}. Các cột này sẽ để trống khi ghi.</div>
@@ -30,7 +30,7 @@
     <div class="stat-card">
       <div class="stat-label">Dòng sẽ ghi mới</div>
       <div class="stat-value">{{ analysis.new_lines }}</div>
-      <div class="stat-note">{{ analysis.dup_lines }} dòng trùng (đã có, sẽ bỏ qua)</div>
+      <div class="stat-note">{{ analysis.updated_lines }} dòng đã có nhưng sẽ cập nhật · {{ analysis.dup_lines }} dòng giống hệt (bỏ qua)</div>
     </div>
     <div class="stat-card">
       <div class="stat-label">Dòng lỗi / cách ly</div>
@@ -93,7 +93,7 @@
     {% for it in items %}
       <tr>
         <td>{{ it.row }}</td>
-        <td>{% if it.status == "quarantine" %}<span class="badge badge-need">Cách ly</span>{% elif it.exists %}<span class="badge badge-todo">Đã có</span>{% else %}<span class="badge badge-done">Mới</span>{% endif %}</td>
+        <td>{% if it.status == "quarantine" %}<span class="badge badge-need">Cách ly</span>{% elif it.will_update %}<span class="badge badge-todo">Sẽ cập nhật</span>{% elif it.exists %}<span class="badge badge-todo">Đã có</span>{% else %}<span class="badge badge-done">Mới</span>{% endif %}</td>
         <td>{{ it.data.order_id if it.data else it.raw.order_id_raw }}</td>
         <td>{{ it.data.product_name if it.data else it.raw.product_name }}</td>
         <td>{{ it.data.qty if it.data else "—" }}</td>
@@ -106,7 +106,7 @@
   <form method="post" action="{{ confirm_url }}" class="form-inline">
     <input type="hidden" name="token" value="{{ token }}">
     <div class="form-actions">
-      <button type="submit" class="btn btn-primary">✅ Xác nhận nhập {{ analysis.new_lines }} dòng mới</button>
+      <button type="submit" class="btn btn-primary">✅ Xác nhận nhập {{ analysis.new_lines }} dòng mới{% if analysis.updated_lines %} + cập nhật {{ analysis.updated_lines }} dòng{% endif %}</button>
     </div>
   </form>
   <form method="post" action="{{ cancel_url }}" class="form-inline">

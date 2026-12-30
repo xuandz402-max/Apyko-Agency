@@ -5,7 +5,7 @@
 {% block content %}
 <div class="page-head">
   <h1>🏆 KPI nhân viên</h1>
-  <p class="muted">Xếp hạng hoàn thành Daily Checklist theo khoảng ngày — % hoàn thành so với khoảng liền trước (tính bằng <strong>điểm %</strong>).</p>
+  <p class="muted">Xếp hạng hoàn thành Daily Checklist theo khoảng ngày — chỉ đo việc checklist, không phải doanh thu hay lợi nhuận. % hoàn thành — % hoàn thành so với khoảng liền trước (tính bằng <strong>điểm %</strong>).</p>
   <div class="page-actions">
     <a href="/kpi/export?from={{ rng.from }}&to={{ rng.to }}" class="btn btn-ghost">⬇️ Xuất CSV</a>
   </div>
@@ -51,7 +51,7 @@
         <td><strong>{{ s.name }}</strong></td>
         <td><span class="badge badge-label">{{ s.job_type }}</span></td>
         <td>
-          <form method="post" action="/kpi/nhan-su/{{ s.id }}/xoa" class="inline" onsubmit="return confirm('Xóa nhân sự {{ s.name }}?');">
+          <form method="post" action="/kpi/nhan-su/{{ s.id }}/xoa" class="inline" data-confirm="Xóa nhân sự {{ s.name }}?">
             <button type="submit" class="btn btn-danger btn-sm">🗑️ Xóa</button>
           </form>
         </td>
@@ -86,7 +86,7 @@
             <input name="name" required class="input" value="{{ t.name }}">
             <button class="btn btn-ghost btn-sm" type="submit">✏️ Đổi tên</button>
           </form>
-          <form method="post" action="/kpi/loai-cong-viec/{{ t.id }}/xoa" class="inline" onsubmit="return confirm('Xóa loại công việc {{ t.name }}?');">
+          <form method="post" action="/kpi/loai-cong-viec/{{ t.id }}/xoa" class="inline" data-confirm="Xóa loại công việc {{ t.name }}?">
             <button type="submit" class="btn btn-danger btn-sm">🗑️ Xóa</button>
           </form>
         </td>

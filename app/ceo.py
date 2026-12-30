@@ -37,7 +37,7 @@ from datetime import datetime, timedelta
 from . import checklist
 from . import database as db
 from .daily import calc_daily
-from .gmv import calc_gmv
+from .gmv import calc_gmv, select_entries_for_range
 
 ROAS_WARN = 2.0
 STALE_DAYS = 3
@@ -301,7 +301,11 @@ def _fmt_dm(iso: str) -> str:
 
 
 def _range_label(start: str, end: str) -> str:
-    return _fmt_dm(start) if start == end else f"{_fmt_dm(start)} – {_fmt_dm(end)}"  # noqa: RUF001
+    if start == end:
+        return f"{_fmt_dm(start)}/{start[:4]}"
+    if start[:4] != end[:4]:
+        return f"{_fmt_dm(start)}/{start[:4]} – {_fmt_dm(end)}/{end[:4]}"  # noqa: RUF001
+    return f"{_fmt_dm(start)} – {_fmt_dm(end)}/{end[:4]}"  # noqa: RUF001
 
 
 def _aggregate(reports: dict, entries: list, start: str, end: str) -> dict:
@@ -315,27 +319,30 @@ def _aggregate(reports: dict, entries: list, start: str, end: str) -> dict:
     ads_cost = 0.0
     ad_gmv = 0.0
     has_report = False
+    report_days = 0
     day = _to_date(start)
     last = _to_date(end)
     while day <= last:
         report = reports.get(day.isoformat())
         if report is not None:
             has_report = True
+            report_days += 1
             revenue += calc_daily(report)["total_rev"]
             ads_cost += float(report.get("ad_cost") or 0)
             ad_gmv += float(report.get("ad_gmv") or 0)
         day += timedelta(days=1)
-    gmv_vnd_sum = 0.0
-    has_gmv = False
-    for entry in entries:
-        if start <= entry["date"] <= end:
-            has_gmv = True
-            gmv_vnd_sum += float(entry.get("revenue_vnd") or 0)
+    included, excluded_range = select_entries_for_range(entries, start, end)
+    gmv_vnd_sum = sum(float(e.get("revenue_vnd") or 0) for e in included)
+    total_days = (_to_date(end) - _to_date(start)).days + 1
     return {
         "revenue": revenue if has_report else None,
         "ads_cost": round(ads_cost) if has_report else None,
         "roas": round(ad_gmv / ads_cost, 2) if has_report and ads_cost != 0 else None,
-        "gmv_vnd": round(gmv_vnd_sum) if has_gmv else None,
+        "gmv_vnd": round(gmv_vnd_sum) if included else None,
+        "report_days": report_days,
+        "total_days": total_days,
+        "gmv_entries": len(included),
+        "gmv_excluded_range_entries": excluded_range,
     }
 
 
@@ -385,6 +392,7 @@ def period_compare(today: str, period: str) -> dict:
             key: _with_delta(cur[key], prev[key])
             for key in ("revenue", "ads_cost", "roas", "gmv_vnd")
         },
+        "coverage": {"cur": cur, "prev": prev},
     }
 
 
@@ -428,6 +436,7 @@ def period_compare_custom(today: str, cur_range, prev_range) -> dict:
             key: _with_delta(cur[key], prev[key])
             for key in ("revenue", "ads_cost", "roas", "gmv_vnd")
         },
+        "coverage": {"cur": cur, "prev": prev},
     }
 
 
@@ -518,6 +527,7 @@ def range_headline(vfrom: str, vto: str) -> dict:
         "prev_end": prev_range[1],
         "prev_label": _range_label(*prev_range),
         "metrics": cmp_data["metrics"],
+        "coverage": cmp_data.get("coverage"),
         "checklist": {
             "total": stats["total"],
             "tasks": stats["total"] - stats["cancelled"],

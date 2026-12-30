@@ -77,8 +77,8 @@ def test_resolve_day(client):
     assert info["period"] == "day"
     assert (info["cur_start"], info["cur_end"]) == ("2026-10-20", "2026-10-20")
     assert (info["prev_start"], info["prev_end"]) == ("2026-10-19", "2026-10-19")
-    assert info["label_cur"] == "20/10"
-    assert info["label_prev"] == "19/10"
+    assert info["label_cur"] == "20/10/2026"
+    assert info["label_prev"] == "19/10/2026"
     assert info["num_days"] == 1
     assert (info["from"], info["to"]) == ("2026-10-20", "2026-10-20")
 
@@ -89,8 +89,8 @@ def test_resolve_week(client):
     info = p.resolve_period({"period": "week"}, "2026-10-20")
     assert (info["cur_start"], info["cur_end"]) == ("2026-10-19", "2026-10-25")
     assert (info["prev_start"], info["prev_end"]) == ("2026-10-12", "2026-10-18")
-    assert info["label_cur"] == f"19/10 {EN} 25/10"
-    assert info["label_prev"] == f"12/10 {EN} 18/10"
+    assert info["label_cur"] == f"19/10 {EN} 25/10/2026"
+    assert info["label_prev"] == f"12/10 {EN} 18/10/2026"
     assert _span(info, "cur_start", "cur_end") == _span(info, "prev_start", "prev_end")
 
 
@@ -116,7 +116,7 @@ def test_resolve_custom(client):
     # Kỳ trước: 10 ngày liền trước 01/10 -> 21/09 - 30/09
     assert (info["prev_start"], info["prev_end"]) == ("2026-09-21", "2026-09-30")
     assert info["num_days"] == 10
-    assert info["label_cur"] == f"01/10 {EN} 10/10"
+    assert info["label_cur"] == f"01/10 {EN} 10/10/2026"
     assert info["cur_name"] == "Kỳ đã chọn"
 
 
@@ -199,11 +199,11 @@ def test_daily_page_week_totals_and_delta(client):
     create_owner(client)
     today, n = _seed_two_weeks(client)
     d = _d(today)
-    monday = d - timedelta(days=d.weekday())
-    sunday = monday + timedelta(days=6)
-    # Khoảng xem = trọn tuần này (thứ Hai -> Chủ Nhật) để khoảng liền
-    # trước dài bằng nhau trùng đúng tuần trước đã seed.
-    r = client.get(f"/bao-cao?from={monday.isoformat()}&to={sunday.isoformat()}")
+    # Khoảng xem kết thúc hôm nay (không chọn ngày tương lai); 7 ngày này
+    # chứa các ngày đã seed của tuần này, 7 ngày liền trước chứa đúng các
+    # ngày tương ứng của tuần trước.
+    start = d - timedelta(days=6)
+    r = client.get(f"/bao-cao?from={start.isoformat()}&to={today}")
     assert r.status_code == 200
     html = r.text
     assert "Tổng theo kỳ" in html
@@ -256,10 +256,10 @@ def test_gmv_page_period_compare(client):
     pid = db.gmv_create_product("SP KY")
     _gmv(db, pid, monday.isoformat(), 530000, 265000)  # kỳ này: 530.000₫
     _gmv(db, pid, prev_monday.isoformat(), 265000, 265000)  # kỳ trước: 265.000₫
-    # Khoảng xem = trọn tuần này (thứ Hai -> Chủ Nhật); khoảng liền trước
-    # dài bằng nhau chứa đúng thứ Hai tuần trước.
-    sunday = (monday + timedelta(days=6)).isoformat()
-    r = client.get(f"/gmv?from={monday.isoformat()}&to={sunday}")
+    # Khoảng xem 7 ngày kết thúc hôm nay chứa thứ Hai tuần này; khoảng
+    # liền trước dài bằng nhau chứa đúng thứ Hai tuần trước.
+    start = d - timedelta(days=6)
+    r = client.get(f"/gmv?from={start.isoformat()}&to={today}")
     assert r.status_code == 200
     html = r.text
     assert "So sánh theo kỳ" in html

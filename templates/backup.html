@@ -19,6 +19,7 @@
   <p>App đang dùng <strong>database trên máy tính này (SQLite local)</strong> — sao lưu khả dụng.
   App tự sao lưu <strong>1 lần mỗi ngày</strong> và giữ tối đa <strong>30 bản mới nhất</strong>.
   Trước mỗi lần khôi phục, app cũng tự sao lưu trạng thái hiện tại (bản <em>pre-restore</em>) để quay lại được nếu nhầm.</p>
+  <p class="muted"><strong>Lưu ý bảo mật:</strong> file sao lưu chứa toàn bộ dữ liệu app, gồm kho tài khoản và thông tin đơn hàng. Chỉ lưu ở nơi riêng tư, không gửi qua nhóm chat/email chung. Sao lưu trên cùng máy không cứu được khi hỏng ổ đĩa — thỉnh thoảng hãy tải một bản về nơi lưu trữ riêng của bạn.</p>
   <form method="post" action="/sao-luu/tao">
     <button type="submit" class="btn btn-primary">💾 Sao lưu ngay</button>
   </form>
@@ -47,11 +48,11 @@
             <div class="row-actions">
               <a href="/sao-luu/tai/{{ b.name }}" class="btn btn-ghost btn-sm">⬇️ Tải về</a>
               <form method="post" action="/sao-luu/khoi-phuc/{{ b.name }}" class="inline"
-                    onsubmit="return confirm('Khôi phục dữ liệu từ bản {{ b.name }}? Dữ liệu hiện tại sẽ được sao lưu lại trước (bản pre-restore) rồi bị thay bằng dữ liệu trong bản này.');">
+                    data-confirm="Khôi phục dữ liệu từ bản {{ b.name }}? Dữ liệu hiện tại sẽ được sao lưu lại trước (bản pre-restore) rồi bị thay bằng dữ liệu trong bản này.">
                 <button type="submit" class="btn btn-danger btn-sm">↩️ Khôi phục</button>
               </form>
               <form method="post" action="/sao-luu/xoa/{{ b.name }}" class="inline"
-                    onsubmit="return confirm('Xoá hẳn bản sao lưu {{ b.name }}? Xoá rồi không lấy lại được.');">
+                    data-confirm="Xoá hẳn bản sao lưu {{ b.name }}? Xoá rồi không lấy lại được.">
                 <button type="submit" class="btn btn-ghost btn-sm">🗑️ Xoá</button>
               </form>
             </div>
@@ -66,4 +67,21 @@
   {% endif %}
 </div>
 {% endif %}
+
+<div class="card">
+  <div class="card-head"><h2>🧾 Nhật ký nạp số &amp; thao tác nhạy cảm gần nhất</h2></div>
+  <p class="muted">Ghi nguồn nạp từ tiện ích, tạo/xóa/khôi phục sao lưu và thay đổi kho tài khoản. Nhật ký không chứa mật khẩu hay mã kết nối.</p>
+  {% if audit_logs %}
+  <div class="table-wrap"><table class="table table-compact">
+    <thead><tr><th>Thời gian (giờ Việt Nam)</th><th>Nguồn / người làm</th><th>Loại</th><th>Tạo</th><th>Cập nhật</th><th>Bỏ qua</th><th>Chi tiết</th></tr></thead>
+    <tbody>
+    {% for a in audit_logs %}
+      <tr><td class="nowrap">{{ a.created_at }}</td><td>{{ a.source }}</td><td>{{ a.kind }}</td><td>{{ a.created_count }}</td><td>{{ a.updated_count }}</td><td>{{ a.skipped_count }}</td><td>{{ a.detail }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p class="muted">Chưa có nhật ký nào.</p>
+  {% endif %}
+</div>
 {% endblock %}

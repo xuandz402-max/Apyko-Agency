@@ -5,10 +5,11 @@
 <div class="page-head">
   <h1>🔗 Affiliate</h1>
   <p class="muted">Theo dõi link tiếp thị liên kết theo từng sản phẩm / bài quảng cáo (Sub ID)
-  và đọc lại nguyên văn bài học "Shopee tiếp thị liên kết".</p>
+  và đọc lại nguyên văn bài học "Shopee tiếp thị liên kết". Số ở đây theo link/Sub ID, khác doanh thu Affiliate trong Báo cáo ngày — không cộng hai nơi với nhau.</p>
 </div>
 
 {% if err %}<div class="alert alert-error">{{ err }}</div>{% endif %}
+<p class="muted">Số ở đây là số tích lũy theo link/Sub ID bạn nhập, chưa có kỳ ngày riêng và không tự đối chiếu với doanh thu Affiliate trong Báo cáo ngày — không cộng hai nơi.</p>
 {% if msg %}<div class="alert alert-ok">{{ msg }}</div>{% endif %}
 
 <div class="tabs">
@@ -149,11 +150,11 @@
         <td><strong>{{ row.product_name }}</strong></td>
         <td>{{ row.platform }}</td>
         <td>{{ row.sub_id or "—" }}</td>
-        <td>{% if row.affiliate_link %}<a href="{{ row.affiliate_link }}" target="_blank" rel="noopener">Mở link</a>{% else %}—{% endif %}</td>
+        <td>{% if row.affiliate_link and (row.affiliate_link|lower).startswith(("http://", "https://")) %}<a href="{{ row.affiliate_link }}" target="_blank" rel="noopener">Mở link</a>{% else %}—{% endif %}</td>
         <td class="num">{{ "%g"|format(row.commission_rate) }}%</td>
         <td class="num">{{ "{:,}".format(row.clicks).replace(",", ".") }}</td>
         <td class="num">{{ "{:,}".format(row.orders).replace(",", ".") }}</td>
-        <td class="num">{{ "—" if row.calc.cvr is none else "%.2f"|format(row.calc.cvr) ~ "%" }}</td>
+        <td class="num">{{ "—" if row.calc.cvr is none else "%.2f"|format(row.calc.cvr) ~ "%" }}{% if row.calc.cvr_over_100 %} <span class="badge badge-warn" title="Số đơn nhiều hơn lượt click: kiểm tra kỳ số liệu hoặc số đã nhập">cần kiểm tra</span>{% endif %}</td>
         <td class="num">{{ "{:,.0f}".format(row.commission_estimated).replace(",", ".") }}đ</td>
         <td class="num"><strong>{{ "{:,.0f}".format(row.commission_received).replace(",", ".") }}đ</strong></td>
         <td class="num">{{ "—" if row.calc.epc is none else "{:,.0f}".format(row.calc.epc).replace(",", ".") ~ "đ" }}</td>
@@ -164,7 +165,7 @@
           {% if can_edit %}<a href="/affiliate?edit={{ row.id }}{% if q %}&q={{ q }}{% endif %}{% if platform %}&platform={{ platform }}{% endif %}" class="btn btn-ghost btn-sm">✏️ Sửa</a>{% endif %}
           {% if can_delete %}
           <form method="post" action="/affiliate/{{ row.id }}/delete" class="inline"
-                onsubmit="return confirm('Xóa link affiliate {{ row.product_name }}?');">
+                data-confirm="Xóa link affiliate {{ row.product_name }}?">
             <button type="submit" class="btn btn-danger btn-sm">🗑️ Xóa</button>
           </form>
           {% endif %}

@@ -5,7 +5,7 @@
 {% block content %}
 <div class="page-head">
   <h1>📊 Báo cáo ngày</h1>
-  <p class="muted">Nhân sự nhập doanh thu + chi phí mỗi ngày. Mỗi dòng có nút
+  <p class="muted">Nhân sự nhập doanh thu + chi phí mỗi ngày cho số dùng chung toàn app (chưa tách riêng từng shop). Mỗi dòng có nút
     <strong>Xuất ảnh</strong> để tải thẻ báo cáo PNG gửi Zalo cho khách.</p>
 </div>
 
@@ -24,6 +24,7 @@
       <div class="muted">Ngày chưa nhập được bỏ qua, không tính là 0</div>
     </div>
   </div>
+  <p class="muted small"><strong>Cách tính:</strong> Tổng doanh thu = Thẻ sản phẩm + Live + Video + Tiếp thị liên kết + Affiliate. <strong>GMV quảng cáo không cộng vào tổng doanh thu</strong>; GMV quảng cáo chỉ dùng để tính ROAS = GMV quảng cáo ÷ chi phí ads. Mỗi khoản doanh thu chỉ nhập vào một nguồn, không nhập trùng giữa Tiếp thị liên kết và Affiliate.</p>
   {% else %}
   <p class="muted">Chưa có báo cáo nào trong kỳ này{% if can_edit %} — nhập báo cáo ở form bên dưới{% endif %} hoặc chọn kỳ khác.</p>
   {% endif %}

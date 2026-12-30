@@ -9,6 +9,7 @@
 {% if err %}<div class="alert alert-error">{{ err }}</div>{% endif %}
 {% if msg %}<div class="alert alert-ok">{{ msg }}</div>{% endif %}
 
+<div class="alert alert-ok"><strong>Quyền xem mật khẩu:</strong> chỉ chủ sở hữu hoặc người có quyền <strong>Thêm / sửa dữ liệu</strong> mới xem/chép được mật khẩu. Người chỉ được cấp mục Quản lý tài khoản sẽ thấy mật khẩu và số tài khoản ngân hàng ở dạng che. Đừng cấp quyền Thêm / sửa dữ liệu chỉ để xem kho tài khoản.</div>
 <div class="tabs">
   <a href="/accounts?tab=shop" class="tab{% if tab == 'shop' %} active{% endif %}">🛍️ Tài khoản shop</a>
   <a href="/accounts?tab=noi-bo" class="tab{% if tab == 'noi-bo' %} active{% endif %}">🔐 Tài khoản nội bộ</a>
@@ -46,7 +47,7 @@
         </select>
       </label>
       <label>Tên shop *
-        <input name="label" required value="{{ edit_item.label if edit_item else '' }}" placeholder="VD: APYKO Official">
+        <input name="label" required value="{{ edit_item.label if edit_item else '' }}" placeholder="VD: LenaMuse">
       </label>
       <label>Loại tài khoản
         <select name="account_holder">
@@ -56,10 +57,10 @@
         </select>
       </label>
       <label>Tên đăng nhập / email / SĐT
-        <input name="username" value="{{ edit_item.username if edit_item else '' }}" placeholder="VD: apyko.shop">
+        <input name="username" value="{{ edit_item.username if edit_item else '' }}" placeholder="VD: lenamuse">
       </label>
       <label>Mật khẩu
-        <input name="password" value="{{ edit_item.password if edit_item else '' }}" autocomplete="off" placeholder="Mật khẩu đăng nhập shop">
+        <input type="password" name="password" value="{{ edit_item.password if edit_item else '' }}" autocomplete="off" placeholder="Mật khẩu đăng nhập shop">
       </label>
       <label>Link shop / Seller Centre
         <input name="url" value="{{ edit_item.url if edit_item else '' }}" placeholder="VD: https://seller.shopee.vn">
@@ -96,7 +97,7 @@
             {% else %}••••••{% endif %}
           {% else %}<span class="muted">—</span>{% endif %}
         </td>
-        <td>{% if it.url %}<a href="{{ it.url }}" target="_blank" rel="noopener">Mở link</a>{% endif %}</td>
+        <td>{% if it.url and (it.url|lower).startswith(("http://", "https://")) %}<a href="{{ it.url }}" target="_blank" rel="noopener">Mở link</a>{% endif %}</td>
         <td>{{ it.assignee }}</td>
         <td class="small">{{ it.note }}</td>
         <td>
@@ -107,7 +108,7 @@
             {% endif %}
             {% if can_edit %}<a href="/accounts?tab=shop&edit={{ it.id }}" class="btn btn-ghost btn-sm">✏️ Sửa</a>{% endif %}
             {% if can_delete %}
-            <form method="post" action="/accounts/vault/{{ it.id }}/delete" class="inline" onsubmit="return confirm('Xóa tài khoản {{ it.label }}?');">
+            <form method="post" action="/accounts/vault/{{ it.id }}/delete" class="inline" data-confirm="Xóa tài khoản {{ it.label }}?">
               <button type="submit" class="btn btn-danger btn-sm">🗑️ Xóa</button>
             </form>
             {% endif %}
@@ -159,7 +160,7 @@
             <input name="name" required class="input" value="{{ t.name }}">
             <button class="btn btn-ghost btn-sm" type="submit">✏️ Đổi tên</button>
           </form>
-          <form method="post" action="/accounts/loai-tai-khoan/{{ t.id }}/xoa" class="inline" onsubmit="return confirm('Xóa loại tài khoản {{ t.name }}?');">
+          <form method="post" action="/accounts/loai-tai-khoan/{{ t.id }}/xoa" class="inline" data-confirm="Xóa loại tài khoản {{ t.name }}?">
             <button type="submit" class="btn btn-danger btn-sm">🗑️ Xóa</button>
           </form>
         </td>
@@ -189,10 +190,10 @@
         <input name="label" required value="{{ edit_item.label if edit_item else '' }}" placeholder="VD: Shopee shop chính, TK nhận tiền công ty">
       </label>
       <label>Tên đăng nhập / email / SĐT
-        <input name="username" value="{{ edit_item.username if edit_item else '' }}" placeholder="VD: apyko.shop@gmail.com">
+        <input name="username" value="{{ edit_item.username if edit_item else '' }}" placeholder="VD: ten-shop@example.com">
       </label>
       <label>Mật khẩu
-        <input name="password" value="{{ edit_item.password if edit_item else '' }}" autocomplete="off" placeholder="Mật khẩu đăng nhập">
+        <input type="password" name="password" value="{{ edit_item.password if edit_item else '' }}" autocomplete="off" placeholder="Mật khẩu đăng nhập">
       </label>
       <label>Link đăng nhập
         <input name="url" value="{{ edit_item.url if edit_item else '' }}" placeholder="VD: https://seller.shopee.vn">
@@ -207,7 +208,7 @@
         <input name="account_number" value="{{ edit_item.account_number if edit_item else '' }}" placeholder="VD: 1903xxxxxx">
       </label>
       <label>Chủ tài khoản (nếu là TK ngân hàng)
-        <input name="account_holder" value="{{ edit_item.account_holder if edit_item else '' }}" placeholder="VD: CONG TY APYKO">
+        <input name="account_holder" value="{{ edit_item.account_holder if edit_item else '' }}" placeholder="VD: NGUYEN VAN A">
       </label>
       <label>Ghi chú
         <input name="note" value="{{ edit_item.note if edit_item else '' }}" placeholder="VD: Đã bật bảo mật 2 lớp">
@@ -231,7 +232,7 @@
         <td><strong>{{ it.label }}</strong></td>
         <td>
           {% if it.username %}<strong>{{ it.username }}</strong>{% endif %}
-          {% if it.account_number %}<div class="muted small">{{ it.bank_name }}{% if it.bank_name %} · {% endif %}{{ it.account_number }}</div>{% endif %}
+          {% if it.account_number %}<div class="muted small">{{ it.bank_name }}{% if it.bank_name %} · {% endif %}{{ it.account_number if can_see_pw else it.account_number_masked }}</div>{% endif %}
           {% if it.account_holder %}<div class="muted small">Chủ TK: {{ it.account_holder }}</div>{% endif %}
         </td>
         <td>
@@ -242,7 +243,7 @@
             {% else %}••••••{% endif %}
           {% else %}<span class="muted">—</span>{% endif %}
         </td>
-        <td>{% if it.url %}<a href="{{ it.url }}" target="_blank" rel="noopener">Mở link</a>{% endif %}</td>
+        <td>{% if it.url and (it.url|lower).startswith(("http://", "https://")) %}<a href="{{ it.url }}" target="_blank" rel="noopener">Mở link</a>{% endif %}</td>
         <td>{{ it.assignee }}</td>
         <td class="small">{{ it.note }}</td>
         <td>
@@ -253,7 +254,7 @@
             {% endif %}
             {% if can_edit %}<a href="/accounts?tab=noi-bo&edit={{ it.id }}" class="btn btn-ghost btn-sm">✏️ Sửa</a>{% endif %}
             {% if can_delete %}
-            <form method="post" action="/accounts/vault/{{ it.id }}/delete" class="inline" onsubmit="return confirm('Xóa tài khoản {{ it.label }}?');">
+            <form method="post" action="/accounts/vault/{{ it.id }}/delete" class="inline" data-confirm="Xóa tài khoản {{ it.label }}?">
               <button type="submit" class="btn btn-danger btn-sm">🗑️ Xóa</button>
             </form>
             {% endif %}
@@ -294,7 +295,7 @@
     <textarea class="va-src" readonly>{{ handover_text }}</textarea>
     <button type="button" class="btn btn-primary va-copy">📋 Chép toàn bộ thông tin bàn giao</button>
   </div>
-  <p class="muted small">Bản bàn giao đã định dạng sẵn để dán vào Zalo / tin nhắn gửi nhân sự.{% if not can_see_pw %} Vì tài khoản của bạn không có quyền xem mật khẩu, dòng mật khẩu được thay bằng "(liên hệ quản lý để nhận)".{% endif %}</p>
+  <p class="muted small"><strong>Cảnh báo:</strong> bản bàn giao có thể chứa mật khẩu thật. Chỉ chép/gửi cho đúng nhân sự được giao, không gửi vào nhóm chung. Bản bàn giao đã định dạng sẵn để dán vào Zalo / tin nhắn gửi nhân sự.{% if not can_see_pw %} Vì tài khoản của bạn không có quyền xem mật khẩu, dòng mật khẩu được thay bằng "(liên hệ quản lý để nhận)".{% endif %}</p>
 </div>
 <div class="grid-2">
   <div class="card card-flat">
@@ -338,17 +339,17 @@
   <form method="post" action="/accounts/create" class="form">
     <div class="grid-2">
       <label>Tên đăng nhập *
-        <input name="username" required placeholder="vd: nhanvien01">
+        <input name="username" required value="{{ form_username or '' }}" placeholder="vd: nhanvien01">
       </label>
       <label>Tên hiển thị
-        <input name="display_name" placeholder="vd: Nguyễn Văn A">
+        <input name="display_name" value="{{ form_display_name or '' }}" placeholder="vd: Nguyễn Văn A">
       </label>
     </div>
     <fieldset class="fieldset">
       <legend>Quyền xem sidebar</legend>
       <div class="check-grid">
         {% for item in sidebar_registry %}
-        <label class="check"><input type="checkbox" name="sidebar_{{ item.id }}" {% if item.default %}checked{% endif %}> Xem {{ item.label }}</label>
+        <label class="check"><input type="checkbox" name="sidebar_{{ item.id }}" {% if (form_sidebar_ids is defined and item.id in form_sidebar_ids) or (form_sidebar_ids is not defined and item.default) %}checked{% endif %}> Xem {{ item.label }}</label>
         {% endfor %}
       </div>
     </fieldset>
@@ -356,7 +357,7 @@
       <legend>Quyền khác</legend>
       <div class="check-grid">
         {% for field, label in perm_fields %}
-        <label class="check"><input type="checkbox" name="{{ field }}"> {{ label }}</label>
+        <label class="check"><input type="checkbox" name="{{ field }}" {% if form_perm_fields is defined and field in form_perm_fields %}checked{% endif %}> {{ label }}</label>
         {% endfor %}
       </div>
     </fieldset>
@@ -385,22 +386,27 @@
           {{ "· Xóa SP" if u.can_delete_products else "" }}
           {{ "· Leader CL" if u.can_checklist_leader else "" }}
           {{ "· Admin CL" if u.can_checklist_admin else "" }}
+          {{ "· Xem đơn" if u.can_view_orders else "" }}
+          {{ "· Tài chính đơn" if u.can_view_order_finance else "" }}
+          {{ "· Nhập đơn" if u.can_import_orders else "" }}
+          {{ "· Xuất đơn" if u.can_export_orders else "" }}
+          {{ "· PII người mua" if u.can_view_buyer_pii else "" }}
           {% endif %}
         </td>
         <td>
           {% if not u.is_owner %}
           <div class="row-actions">
-            <form method="post" action="/accounts/{{ u.id }}/reset-code" class="inline">
+            <form method="post" action="/accounts/{{ u.id }}/reset-code" class="inline" data-confirm="Đặt lại mã cho {{ u.username }}? Tài khoản sẽ bị khóa tạm và phải kích hoạt lại bằng mã mới.">
               <button class="btn btn-ghost btn-sm" type="submit" title="Tạo mã kích hoạt mới (tài khoản phải kích hoạt lại)">Đặt lại mã</button>
             </form>
-            <form method="post" action="/accounts/{{ u.id }}/toggle-lock" class="inline">
+            <form method="post" action="/accounts/{{ u.id }}/toggle-lock" class="inline" data-confirm="{% if u.is_active %}Khóa tài khoản {{ u.username }}? Người này sẽ bị đăng xuất.{% else %}Mở khóa tài khoản {{ u.username }}?{% endif %}">
               <button class="btn btn-ghost btn-sm" type="submit">{% if u.is_active %}Khóa{% else %}Mở khóa{% endif %}</button>
             </form>
-            <form method="post" action="/accounts/{{ u.id }}/delete" class="inline" onsubmit="return confirm('Xóa tài khoản {{ u.username }}?');">
+            <form method="post" action="/accounts/{{ u.id }}/delete" class="inline" data-confirm="Xóa tài khoản {{ u.username }}?">
               <button class="btn btn-danger btn-sm" type="submit">Xóa</button>
             </form>
           </div>
-          <form method="post" action="/accounts/{{ u.id }}/perms" class="perm-form">
+          <form method="post" action="/accounts/{{ u.id }}/perms" class="perm-form" data-confirm="Lưu quyền mới cho {{ u.username }}? Quyền bỏ tick sẽ bị thu hồi ngay.">
             {% for item in sidebar_registry %}
             <label class="check check-sm"><input type="checkbox" name="sidebar_{{ item.id }}" {% if item.id in user_grants.get(u.id, []) %}checked{% endif %}> Xem {{ item.label }}</label>
             {% endfor %}

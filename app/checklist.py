@@ -207,6 +207,8 @@ def generate_for_date(date_str: str) -> int:
                 ),
             )
             created += cur.rowcount or 0
+    if created:
+        db._invalidate_ceo_caches()
     return created
 
 
@@ -345,15 +347,17 @@ def board_stats(
         if state == "overdue":
             overdue += 1
         uid = it.get("assignee_id")
-        if uid is None:
-            continue
         bucket = per_user.setdefault(
             uid,
             {
                 "user_id": uid,
-                "name": (users.get(uid) or {}).get("display_name")
-                or (users.get(uid) or {}).get("username")
-                or f"#{uid}",
+                "name": (
+                    "Chưa gán người"
+                    if uid is None
+                    else (users.get(uid) or {}).get("display_name")
+                    or (users.get(uid) or {}).get("username")
+                    or f"#{uid}"
+                ),
                 "total": 0,
                 "done": 0,
                 "overdue": 0,

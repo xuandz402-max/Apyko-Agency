@@ -46,10 +46,12 @@ def calc_affiliate(row: dict) -> dict:
     orders = row.get("orders") or 0
     received = row.get("commission_received") or 0
     if not clicks:
-        return {"cvr": None, "epc": None}
+        return {"cvr": None, "epc": None, "cvr_over_100": False}
+    cvr = round(orders / clicks * 100, 2)
     return {
-        "cvr": round(orders / clicks * 100, 2),
+        "cvr": cvr,
         "epc": round(received / clicks, 2),
+        "cvr_over_100": cvr > 100,
     }
 
 
@@ -68,7 +70,15 @@ def affiliate_totals(rows: list) -> dict:
 
 def _parse_count(raw, label: str, errors: dict, field: str) -> int:
     """Số nguyên >= 0; chấp nhận dấu chấm/phẩy phân cách nghìn kiểu VN."""
-    s = str(raw or "").strip().replace(".", "").replace(",", "").replace(" ", "")
+    raw_text = str(raw or "").strip()
+    # "1.5"/"1,5" là số thập phân, không phải 15; chỉ bỏ dấu ngăn nghìn
+    # khi đúng mẫu 1.234 / 1,234 / 1.234.567.
+    import re
+
+    if re.fullmatch(r"-?\d{1,3}([.,]\d{3})+", raw_text):
+        s = raw_text.replace(".", "").replace(",", "").replace(" ", "")
+    else:
+        s = raw_text.replace(" ", "")
     if s == "":
         return 0
     try:
@@ -95,6 +105,9 @@ def _parse_rate(raw, errors: dict) -> float:
     if value < 0:
         errors["commission_rate"] = "% hoa hồng không được âm."
         return 0.0
+    if value > 100:
+        errors["commission_rate"] = "% hoa hồng không được lớn hơn 100%."
+        return 0.0
     return value
 
 
@@ -115,6 +128,10 @@ def validate_affiliate_payload(data: dict) -> tuple:
     clean["platform"] = platform if platform in PLATFORMS else "Shopee"
 
     clean["affiliate_link"] = str(data.get("affiliate_link") or "").strip()
+    if clean["affiliate_link"] and not clean["affiliate_link"].lower().startswith(
+        ("http://", "https://")
+    ):
+        errors["affiliate_link"] = "Link affiliate phải bắt đầu bằng http:// hoặc https://."
     clean["sub_id"] = str(data.get("sub_id") or "").strip()
     clean["data_source"] = str(data.get("data_source") or "").strip()
     clean["note"] = str(data.get("note") or "").strip()

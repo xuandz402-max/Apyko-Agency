@@ -13,16 +13,12 @@ Chia cho 0 → None (UI hiển thị "—"), giống IFERROR trong sheet.
 import math
 import re
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
-# Tên sản phẩm lấy từ Google Sheet thật của user. Chỉ seed khi bảng đang
-# trống hoàn toàn (không seed lại khi đã có dữ liệu).
-GMV_SEED_PRODUCTS = [
-    "ỐC NỞ CAMP MỚI",
-    "LIỀM",
-    "XÀ BÔNG NGHỆ",
-    "ĐEN TÓC",
-    "MẶT NẠ ĐỊNH HÌNH",
-]
+# Không seed tên camp/sản phẩm cũ vào DB trống: shop đang vận hành là
+# LenaMuse, camp thật sẽ do tiện ích/nhập tay tạo. Dữ liệu DB hiện hữu
+# của user không bị đụng tới.
+GMV_SEED_PRODUCTS: list[str] = []
 
 _INT_FIELDS = {
     "views": "Lượt xem",
@@ -100,8 +96,15 @@ def validate_gmv_entry(data: dict) -> tuple:
     raw_date = data.get("date")
     raw_date = raw_date.strip() if isinstance(raw_date, str) else ""
     try:
-        datetime.strptime(raw_date, "%Y-%m-%d")
-        clean["date"] = raw_date
+        parsed_date = datetime.strptime(raw_date, "%Y-%m-%d").date()
+        today_vn = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+        if parsed_date > today_vn:
+            errors["date"] = (
+                "Ngày GMV không được ở tương lai theo giờ Việt Nam. "
+                "Hãy chọn hôm nay hoặc ngày đã qua."
+            )
+        else:
+            clean["date"] = raw_date
     except ValueError:
         errors["date"] = "Ngày phải đúng định dạng YYYY-MM-DD và là ngày hợp lệ."
 
@@ -121,7 +124,12 @@ def validate_gmv_entry(data: dict) -> tuple:
                 "Ngày kết thúc phải đúng định dạng YYYY-MM-DD và là ngày hợp lệ."
             )
         else:
-            if "date" in clean and raw_end < clean["date"]:
+            today_vn = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date().isoformat()
+            if raw_end > today_vn:
+                errors["end_date"] = (
+                    "Ngày kết thúc không được ở tương lai theo giờ Việt Nam."
+                )
+            elif "date" in clean and raw_end < clean["date"]:
                 errors["end_date"] = "Ngày kết thúc phải từ ngày bắt đầu trở đi."
             elif "date" in clean and raw_end == clean["date"]:
                 clean["end_date"] = None  # khoảng 1 ngày = dòng ngày đơn
@@ -171,3 +179,46 @@ def validate_gmv_entry(data: dict) -> tuple:
     note = data.get("action_note")
     clean["action_note"] = note.strip() if isinstance(note, str) else ""
     return clean, errors
+
+
+def entry_end(entry: dict) -> str:
+    return str(entry.get("end_date") or entry.get("date") or "")
+
+
+def select_entries_for_range(entries: list, start: str, end: str) -> tuple:
+    """Chọn dòng GMV tính vào khoảng [start, end] không cộng trùng.
+
+    - Dòng 1 ngày: tính khi ngày nằm trong khoảng.
+    - Dòng gộp kỳ: chỉ tính khi toàn bộ khoảng của dòng nằm trong khoảng
+      xem và không có dòng 1 ngày cùng sản phẩm chồng lên khoảng đó
+      (tránh cộng cả tổng kỳ lẫn từng ngày).
+    Trả (included, excluded_range_count).
+    """
+    singles_by_product: dict = {}
+    for entry in entries or []:
+        if entry_end(entry) == str(entry.get("date") or ""):
+            singles_by_product.setdefault(entry.get("product_id"), []).append(
+                str(entry.get("date") or "")
+            )
+    included = []
+    excluded = 0
+    for entry in entries or []:
+        entry_start = str(entry.get("date") or "")
+        entry_finish = entry_end(entry)
+        if entry_start == entry_finish:
+            if start <= entry_start <= end:
+                included.append(entry)
+            continue
+        overlaps_view = entry_start <= end and entry_finish >= start
+        if not overlaps_view:
+            continue
+        fully_inside = start <= entry_start and entry_finish <= end
+        has_single_overlap = any(
+            entry_start <= day <= entry_finish
+            for day in singles_by_product.get(entry.get("product_id"), [])
+        )
+        if fully_inside and not has_single_overlap:
+            included.append(entry)
+        else:
+            excluded += 1
+    return included, excluded

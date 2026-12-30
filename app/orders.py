@@ -505,7 +505,22 @@ def rollup_order(order_id: str, lines: list) -> dict:
         if (not cancelled and total_value is not None and at is not None)
         else None
     )
-    flagged = at_inconsistent or recon == "review"
+    ad_at_mismatch = bool(
+        not cancelled
+        and det.get("recon_target") == "AD"
+        and at is not None
+        and total_value is not None
+        and abs(total_value - at) > RECON_TOLERANCE
+        and not (
+            ak is not None
+            and aq is not None
+            and abs(total_value - ak * 100 + aq - at) <= RECON_TOLERANCE
+        )
+    )
+    status_conflict = len(set(statuses)) > 1
+    flagged = at_inconsistent or recon == "review" or ad_at_mismatch or status_conflict
+    if flagged and tier in (1, 2):
+        tier = 3
     dates = [ln.get("order_date") or "" for ln in lines if ln.get("order_date")]
     return {
         "order_id": order_id,
@@ -513,7 +528,8 @@ def rollup_order(order_id: str, lines: list) -> dict:
         "order_date": min(dates) if dates else "",
         "order_dt": next((ln.get("order_dt") for ln in lines if ln.get("order_dt")), ""),
         "status": status,
-        "status_conflict": len(set(statuses)) > 1,
+        "status_conflict": status_conflict,
+        "ad_at_mismatch": ad_at_mismatch,
         "cancelled": cancelled,
         "lines": lines,
         "n_lines": len(lines),

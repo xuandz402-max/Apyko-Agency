@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>Sản phẩm</h1>
-    <p class="muted">{{ products|length }} sản phẩm</p>
+    <p class="muted">{{ products|length }} sản phẩm · <strong>Ước tính nhanh</strong> theo % phí bạn tự khai. Muốn biên lãi chi tiết theo ngành/phí Shopee, dùng trang <a class="link" href="/dinh-gia">Định giá sản phẩm</a>; hai trang có thể cho hai số lãi khác nhau vì khác cách tính.</p>
   </div>
   <div class="page-actions">
     {% if user.can_add_edit_products %}
@@ -46,7 +46,7 @@
 <div class="card card-flat">
   <div class="table-wrap"><table class="table">
     <thead><tr>
-      <th>Sản phẩm</th><th>Giá bán</th><th>Lợi nhuận/đơn</th><th>Biên LN</th><th>Điểm</th><th>Nhãn</th>
+      <th>Sản phẩm</th><th>Giá bán</th><th>Lãi ước tính nhanh/đơn</th><th>Biên LN</th><th>Điểm</th><th>Nhãn</th>
     </tr></thead>
     <tbody>
     {% for a in products %}
@@ -56,8 +56,8 @@
           {% if a.product.sku %}<div class="muted small">{{ a.product.sku }}</div>{% endif %}
           {% if a.product.is_demo %}<span class="badge badge-demo">DEMO</span>{% endif %}
         </td>
-        <td>{{ "{:,.0f}".format(a.calc.selling_price) }}₫</td>
-        <td class="{% if a.calc.profit >= 0 %}text-green{% else %}text-red{% endif %}">{{ "{:,.0f}".format(a.calc.profit) }}₫</td>
+        <td>{{ "{:,.0f}".format(a.calc.selling_price).replace(",", ".") }}₫</td>
+        <td class="{% if a.calc.profit >= 0 %}text-green{% else %}text-red{% endif %}">{{ "{:,.0f}".format(a.calc.profit).replace(",", ".") }}₫</td>
         <td>{% if a.calc.margin is none %}<span class="muted">—</span>{% else %}{{ a.calc.margin }}%{% endif %}</td>
         <td>{% if a.score.score is none %}<span class="badge badge-need">Cần dữ liệu</span>{% else %}<span class="badge badge-score">{{ a.score.score }}</span>{% endif %}</td>
         <td>{{ a.score.label }}</td>

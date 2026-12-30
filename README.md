@@ -1,9 +1,47 @@
-# Apyko Agency — bản deploy lên hosting
+# Apyko Agency — vận hành LenaMuse trên máy Windows
 
-Web app quản lý dành cho Apyko Agency: nghiên cứu sản phẩm Shopee (tính lợi nhuận,
-chấm điểm cơ hội), Apyko Uni (58 bài học nội bộ), quản lý tài khoản nhân sự có
-phân quyền. Chạy bằng Python + FastAPI + SQLite, đóng gói Docker — deploy 1 lần,
-lấy link gửi nhân sự đăng nhập.
+Bản hiện tại: **21**. App chạy local bằng Python + FastAPI + SQLite; dữ liệu
+vận hành LenaMuse nằm trong thư mục app trên máy người dùng. Theme navy
+`#173A52` + mint `#3FA46F`, tiền VNĐ dùng dấu chấm ngăn nghìn, ngày
+`DD/MM/YYYY`, giờ 24 giờ.
+
+## Cách dùng hiện tại
+
+- **LenaMuse** (`/lenamuse`, chỉ chủ sở hữu/Leader/Quản trị checklist):
+  mục tiêu 150.000.000đ từ 29/12/2026 đến 31/01/2027 kèm lãi dương;
+  mã trọng tâm HOH-71, PS-08, ĐH-38; LN-20 bán hết tồn, không nhập thêm.
+  Báo cáo ngày/GMV Max/Định giá/Sản phẩm hiện là số dùng chung toàn app,
+  chưa tách theo shop; đơn chờ gửi, phí từng đơn và file đơn lọc theo tên shop.
+- **Lấy số mỗi ngày:** mở app Apyko trên cùng máy, mở các trang Shopee cần
+  lấy, rồi dùng tiện ích Chrome APYKO v3.12.1 và bấm
+  **“Gửi tất cả nguồn đã sẵn sàng về Apyko”**. Tiện ích chỉ đọc dữ liệu
+  trang Shopee đã tải khi người dùng mở trang; không tự đăng nhập/quét lén
+  Seller Centre. GMV Max chỉ lấy camp “Đang diễn ra”, đúng 1 ngày và số
+  không cũ quá 30 phút. Báo cáo ngày chưa tự gửi cho tới khi có file mẫu
+  thật để viết bộ đọc.
+- **Định nghĩa số:** doanh thu Báo cáo ngày là tổng 5 nguồn; GMV Max là
+  doanh thu ghi nhận cho quảng cáo, không cộng thêm vào doanh thu.
+  Định giá là biên lãi chi tiết; Sản phẩm là ước tính nhanh. Giá bán trong
+  Định giá phải là giá sau voucher shop nếu voucher đã được trừ khi chốt
+  giá, không trừ voucher shop lần nữa. Voucher Xtra khác voucher shop.
+  Ô VAT trên phí mặc định 0% để không tự đổi số cũ; từ 01/01/2027 cần đối
+  chiếu bảng phí/đối soát Shopee và nhập % VAT trên phí nếu bảng phí chưa
+  gồm khoản này.
+- **Quyền:** sửa/xóa chỉ có hiệu lực trong module đã được cấp Xem.
+  Kho tài khoản chứa mật khẩu thật; chỉ cấp quyền sửa cho người thật sự cần.
+  File sao lưu chứa kho tài khoản và dữ liệu đơn, không gửi vào nhóm chung.
+- **Cập nhật app:** ghi đè `app/`, `templates/`, `static/`, `lessons/` theo
+  gói cập nhật, giữ nguyên thư mục dữ liệu/SQLite, mở lại app và Ctrl+F5.
+  Không xóa database để “làm sạch” bản mới.
+
+---
+
+## Tài liệu lịch sử / chi tiết kỹ thuật cũ
+
+Các mục dưới đây ghi lại quá trình phát triển và một số cách deploy cũ
+(Render/Turso, RM, theme cũ, seed GMV cũ). Nếu nội dung bên dưới mâu thuẫn
+với phần “Cách dùng hiện tại” ở trên, **làm theo phần trên**. Không dùng
+hướng dẫn cũ để nhập tiền RM, deploy dữ liệu vận hành LenaMuse hoặc cấp quyền.
 
 ## GMV Max Shopee
 

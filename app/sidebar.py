@@ -8,6 +8,8 @@ kiểm tra grant store (bảng user_sidebar_perms) thay vì cột can_view_*.
 Các mục NGOẠI LỆ không nằm trong registry (giữ luật riêng, không ép qua
 grant store):
 - Dashboard CEO: chủ sở hữu hoặc Leader/Quản trị checklist.
+- LenaMuse: như Dashboard CEO (mục tiêu/biên lãi nhạy cảm, nhân viên
+  thường không thấy và không cấp grant riêng được).
 - Bảng Leader + KPI nhân viên: Leader/Quản trị checklist.
 - Mẫu checklist: chủ sở hữu hoặc Quản trị checklist.
 - Sao lưu & Khôi phục: chỉ chủ sở hữu.
@@ -104,6 +106,9 @@ def build_nav(user, unread=0):
     if _is_leader(user):
         nav.append({"label": "Dashboard CEO", "route": "/ceo", "icon": "👑",
                     "icon_img": "", "active": "ceo", "badge": 0})
+        nav.append({"label": "LenaMuse", "route": "/lenamuse", "icon": "👟",
+                    "icon_img": "", "active": "lenamuse", "badge": 0})
+    leader_items_inserted = False
     for item in SIDEBAR_ITEMS:
         if not has_grant(user, item["id"]):
             continue
@@ -114,6 +119,7 @@ def build_nav(user, unread=0):
             entry["badge"] = unread
         nav.append(entry)
         if item["id"] == "checklist":
+            leader_items_inserted = True
             if _is_leader(user):
                 nav.append({"label": "Bảng Leader", "route": "/checklist/board",
                             "icon": "📋", "icon_img": "", "active": "checklist_board",
@@ -125,6 +131,18 @@ def build_nav(user, unread=0):
                 nav.append({"label": "Mẫu checklist", "route": "/checklist/admin",
                             "icon": "⚙️", "icon_img": "", "active": "checklist_admin",
                             "badge": 0})
+    if not leader_items_inserted:
+        if _is_leader(user):
+            nav.append({"label": "Bảng Leader", "route": "/checklist/board",
+                        "icon": "📋", "icon_img": "", "active": "checklist_board",
+                        "badge": 0})
+            nav.append({"label": "KPI nhân viên", "route": "/kpi",
+                        "icon": "🏆", "icon_img": "", "active": "kpi",
+                        "badge": 0})
+        if _is_cl_admin(user):
+            nav.append({"label": "Mẫu checklist", "route": "/checklist/admin",
+                        "icon": "⚙️", "icon_img": "", "active": "checklist_admin",
+                        "badge": 0})
     if user.get("is_owner"):
         nav.append({"label": "Sao lưu & Khôi phục", "route": "/sao-luu",
                     "icon": "💾", "icon_img": "", "active": "backup", "badge": 0})

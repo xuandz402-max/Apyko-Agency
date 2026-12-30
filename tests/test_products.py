@@ -35,7 +35,7 @@ def test_product_detail_shows_calc(client):
     assert r.status_code == 200
     # LN = 165000 - 35000 - 3000 - 0 - (9%+2%+5%+10%)*165000 - 0
     #    = 165000 - 38000 - 42900 = 84100
-    assert "84,100₫" in r.text
+    assert "84.100₫" in r.text
     assert "Cách tính lợi nhuận" in r.text
 
 
@@ -47,7 +47,7 @@ def test_edit_product(client):
     )
     assert r.status_code == 303
     r = client.get(f"/products/{pid}")
-    assert "175,000₫" in r.text
+    assert "175.000₫" in r.text
 
 
 def test_api_crud_json(client):

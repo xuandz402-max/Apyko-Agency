@@ -47,11 +47,11 @@ def test_owner_can_open_ceo_without_data(client):
     assert r.status_code == 200
     html = r.text
     assert "Dashboard CEO" in html
-    # Chưa nhập Báo cáo ngày hôm nay → thẻ hiển thị "No Data", không crash
-    assert "No Data" in html
+    # Chưa nhập Báo cáo ngày hôm nay → thẻ hiển thị "Chưa có", không crash
+    assert "Chưa có" in html
     assert "Chưa nhập Báo cáo ngày hôm nay" in html
     # Bảng 7 ngày vẫn render đủ 7 dòng (thiếu dữ liệu → "—")
-    assert "Doanh thu 7 ngày gần nhất" in html
+    assert "Doanh thu Báo cáo ngày — 7 ngày gần nhất" in html
     assert "Nhân viên hôm nay" in html
 
 
@@ -142,12 +142,12 @@ def test_ceo_page_with_data(client):
     html = r.text
 
     # Thẻ doanh thu + % thay đổi (khoảng 1 ngày hôm nay vs hôm qua)
-    assert "3,000,000₫" in html
+    assert "3.000.000₫" in html
     assert "+20.0%" in html
-    assert "2,500,000₫" in html  # xuất hiện ở bảng 7 ngày
+    assert "2.500.000₫" in html  # xuất hiện ở bảng 7 ngày
 
     # Thẻ GMV: doanh thu 530.000₫
-    assert "530,000₫" in html
+    assert "530.000₫" in html
 
     # Cảnh báo ROAS thấp có tên sản phẩm
     assert "SP CEO TEST" in html

@@ -27,7 +27,6 @@ function bindMoneyInputs(root) {
     el.dataset.moneyBound = "1";
     if (el.value) el.value = fmtThousand(el.value);
     el.addEventListener("input", function () { el.value = fmtThousand(el.value); });
-    el.addEventListener("blur", function () { if (el.value === "") el.value = "0"; });
     el.addEventListener("focus", function () { el.select(); });
   });
 }
@@ -36,7 +35,7 @@ document.addEventListener("DOMContentLoaded", function () { bindMoneyInputs(docu
 </head>
 <body>
 <div class="app">
-  <button class="hamburger" id="hamburger" aria-label="Mở menu" aria-expanded="false">
+  <button class="hamburger" id="hamburger" aria-label="Mở menu" aria-expanded="false" aria-controls="sidebar">
     <span></span><span></span><span></span>
   </button>
   <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
@@ -55,7 +54,7 @@ document.addEventListener("DOMContentLoaded", function () { bindMoneyInputs(docu
       {% if user %}
       <div class="me">
         <div class="me-name">{{ user.display_name or user.username }}</div>
-        <div class="me-role">{% if user.is_owner %}Chủ sở hữu{% else %}Nhân sự{% endif %} · v{{ app_version }}</div>
+        <div class="me-role">{% if user.is_owner %}Chủ sở hữu{% elif user.can_checklist_admin %}Quản trị checklist{% elif user.can_checklist_leader %}Leader checklist{% else %}Nhân sự{% endif %} · v{{ app_version }}</div>
       </div>
       <a href="/logout" class="btn btn-ghost btn-sm">Đăng xuất</a>
       {% endif %}
@@ -81,6 +80,37 @@ document.addEventListener("DOMContentLoaded", function () { bindMoneyInputs(docu
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
   });
   drop.addEventListener('click', close);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') close();
+  });
+  document.querySelectorAll('form[data-confirm]').forEach(function (form) {
+    form.addEventListener('submit', function (e) {
+      if (!window.confirm(form.dataset.confirm)) e.preventDefault();
+    });
+  });
+  // Chặn bấm đúp gửi form (tạo trùng dữ liệu). Form GET lọc/tìm vẫn cho gửi lại.
+  document.querySelectorAll('form').forEach(function (form) {
+    if ((form.method || 'get').toLowerCase() === 'get') return;
+    form.addEventListener('submit', function (e) {
+      if (e.defaultPrevented) return;
+      if (form.dataset.submitting === '1') { e.preventDefault(); return; }
+      form.dataset.submitting = '1';
+      form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (b) {
+        b.disabled = true;
+      });
+      window.setTimeout(function () {
+        form.dataset.submitting = '';
+        form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (b) {
+          b.disabled = false;
+        });
+      }, 15000);
+    });
+  });
+  // Lỗi mạng ở các nút dùng fetch mà trang chưa tự bắt: báo rõ thay vì im lặng.
+  window.addEventListener('unhandledrejection', function (e) {
+    if (e && e.preventDefault) e.preventDefault();
+    window.alert('Không kết nối được tới app. Kiểm tra app còn đang mở rồi thử lại; dữ liệu chưa chắc đã lưu.');
+  });
   bar.querySelectorAll('.nav-item').forEach(function (a) {
     a.addEventListener('click', close);
   });

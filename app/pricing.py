@@ -7,7 +7,8 @@ Nguồn sự thật: file Excel "Dự tính giá bán" của user (sheet "Tính 
 - Phí Voucher Xtra = MIN(P x % voucher, trần voucher)
 - Phí Affiliate   = P x % affiliate
 - Tiền quảng cáo  = P x % quảng cáo
-- Thuế khấu trừ   = P x % thuế
+- Thuế khấu trừ   = P x % thuế (trên giá bán, khác VAT trên phí)
+- VAT trên phí    = % VAT x (phí ngành + thanh toán + Voucher Xtra)
 - Phí cố định/đơn = Pi Ship + Hạ tầng (mặc định 2.700 + 3.000 = 5.700đ)
 - Chi phí vận hành = số tiền cố định/đơn, tự điền từ Tham số mặc định
   (vẫn sửa tay được theo từng sản phẩm)
@@ -43,6 +44,7 @@ PCT_FIELDS = {
     "affiliate_rate_pct": "affiliate_rate",
     "ads_rate_pct": "ads_rate",
     "tax_rate_pct": "tax_rate",
+    "vat_on_fees_rate_pct": "vat_on_fees_rate",
     "category_fee_rate_pct": "category_fee_rate",
 }
 
@@ -121,6 +123,7 @@ def calc_pricing(d: dict) -> dict:
     affiliate_fee = round(price * _f(d, "affiliate_rate"))
     ads_cost = round(price * _f(d, "ads_rate"))
     tax_fee = round(price * _f(d, "tax_rate"))
+    vat_fee = round((cat_fee + pay_fee + voucher_fee) * _f(d, "vat_on_fees_rate"))
     fixed_fee = int(_f(d, "pi_ship")) + int(_f(d, "infra_fee"))
     operating_fee = int(_f(d, "operating_cost"))
     total_cost = (
@@ -131,6 +134,7 @@ def calc_pricing(d: dict) -> dict:
         + affiliate_fee
         + ads_cost
         + tax_fee
+        + vat_fee
         + fixed_fee
         + operating_fee
     )
@@ -143,6 +147,7 @@ def calc_pricing(d: dict) -> dict:
         "affiliate_fee": affiliate_fee,
         "ads_cost": ads_cost,
         "tax_fee": tax_fee,
+        "vat_fee": vat_fee,
         "fixed_fee": fixed_fee,
         "operating_fee": operating_fee,
         "total_cost": total_cost,
@@ -313,6 +318,7 @@ def validate_pricing_payload(
         "affiliate_rate_pct": "% phí Affiliate",
         "ads_rate_pct": "% chi phí quảng cáo",
         "tax_rate_pct": "% thuế khấu trừ",
+        "vat_on_fees_rate_pct": "% VAT trên phí",
     }
     for field, col in PCT_FIELDS.items():
         if field == "category_fee_rate_pct":
@@ -324,7 +330,15 @@ def validate_pricing_payload(
 def settings_to_defaults(raw: dict) -> dict:
     """pricing_settings (chuỗi trong DB) -> dict mặc định dạng DB cho validate."""
     out = {}
-    for key in ("pay_rate", "voucher_rate", "affiliate_rate", "ads_rate", "tax_rate"):
+    rate_keys = (
+        "pay_rate",
+        "voucher_rate",
+        "affiliate_rate",
+        "ads_rate",
+        "tax_rate",
+        "vat_on_fees_rate",
+    )
+    for key in rate_keys:
         try:
             out[key] = float(raw.get(key) or 0)
         except (TypeError, ValueError):
@@ -350,6 +364,7 @@ def settings_to_user_view(raw: dict) -> dict:
         "infra_fee": d["infra_fee"],
         "operating_cost": d["operating_cost"],
         "tax_rate_pct": round(d["tax_rate"] * 100, 4),
+        "vat_on_fees_rate_pct": round(d["vat_on_fees_rate"] * 100, 4),
     }
 
 
@@ -369,6 +384,7 @@ def validate_settings_payload(data):
         "affiliate_rate_pct": ("affiliate_rate", "% phí Affiliate"),
         "ads_rate_pct": ("ads_rate", "% chi phí quảng cáo"),
         "tax_rate_pct": ("tax_rate", "% thuế khấu trừ"),
+        "vat_on_fees_rate_pct": ("vat_on_fees_rate", "% VAT trên phí"),
     }
     for field, (col, label) in pct_map.items():
         if field in data:

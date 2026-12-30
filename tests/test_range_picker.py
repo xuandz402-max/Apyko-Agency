@@ -188,7 +188,7 @@ def test_ceo_default_range_renders_delta_for_seeded_data(client):
         )
     r = client.get("/ceo")  # mặc định 7 ngày qua
     assert r.status_code == 200
-    assert "7,000,000" in r.text  # tổng doanh thu cả khoảng
+    assert "7.000.000" in r.text  # tổng doanh thu cả khoảng
     assert "+100.0%" in r.text
     assert "delta-up" in r.text
 

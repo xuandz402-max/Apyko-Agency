@@ -7,8 +7,8 @@
 </div>
 
 <div class="tabs">
-  <a href="/seeding?sheet=shopee" class="tab{% if sheet == 'shopee' %} active{% endif %}">🛍️ Shopee</a>
-  <a href="/seeding?sheet=tiktok" class="tab{% if sheet == 'tiktok' %} active{% endif %}">🎵 TikTok</a>
+  <a href="/seeding?sheet=shopee" class="tab{% if sheet == 'shopee' %} active{% endif %}">🛍️ Shopee (tài liệu nội bộ cũ)</a>
+  <a href="/seeding?sheet=tiktok" class="tab{% if sheet == 'tiktok' %} active{% endif %}">🎵 TikTok (quy trình hợp lệ)</a>
 </div>
 
 {% if sheet == 'tiktok' %}
@@ -129,6 +129,7 @@
   </ul>
 </div>
 {% else %}
+<div class="alert alert-error"><strong>Phạm vi:</strong> tab Shopee là tài liệu nội bộ cũ theo file gốc, <strong>không phải quy trình vận hành LenaMuse mặc định</strong> và không tự áp dụng khi chưa có duyệt riêng của chủ shop cho từng đợt. Quy trình seeding hợp lệ hiện hành nằm ở tab TikTok. Không tạo đơn/đánh giá giả ngoài phạm vi đã được chủ shop duyệt và quy định của sàn.</div>
 <div class="card">
   <div class="card-head"><h2>Bước 1</h2></div>
   <p>Tạo 1 sản phẩm giá 18-20k ( Phụ kiện hoặc gì đó ) – mục đích để giảm phí sàn khi đặt đơn ảo</p>

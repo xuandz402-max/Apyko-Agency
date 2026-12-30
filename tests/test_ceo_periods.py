@@ -145,7 +145,7 @@ def test_period_compare_day_up(client):
 
     cmp = ceo.period_compare(today, "day")
     assert cmp["period"] == "day"
-    assert cmp["cur_label"] == f"{today[8:10]}/{today[5:7]}"
+    assert cmp["cur_label"] == f"{today[8:10]}/{today[5:7]}/{today[:4]}"
     m = cmp["metrics"]
     assert m["revenue"] == {"cur": 3_000_000, "prev": 2_500_000, "delta_pct": 20.0}
     assert m["ads_cost"] == {"cur": 300_000, "prev": 250_000, "delta_pct": 20.0}
@@ -414,8 +414,8 @@ def test_period_compare_custom_ranges(client):
     assert cmp["prev_fallback"] is False
     assert cmp["cur_name"] == "Kỳ đã chọn"
     assert cmp["prev_name"] == "kỳ so sánh đã chọn"
-    assert cmp["cur_label"] == "20/10"
-    assert cmp["prev_label"] == "20/09"
+    assert cmp["cur_label"] == "20/10/2026"
+    assert cmp["prev_label"] == "20/09/2026"
     assert cmp["metrics"]["revenue"] == {"cur": 5574, "prev": 5400, "delta_pct": 3.2}
 
 
@@ -488,19 +488,19 @@ def test_ceo_route_range_default_prev(client):
 
 def test_ceo_route_range_invalid_falls_back_to_default(client):
     create_owner(client)
-    _seed_up(client)  # hôm nay 3tr + hôm qua 2.5tr -> mặc định 7 ngày qua tổng 5,500,000
+    _seed_up(client)  # hôm nay 3tr + hôm qua 2.5tr -> mặc định 7 ngày qua tổng 5.500.000
     # to < from
     r = client.get("/ceo?from=2026-10-20&to=2026-10-10")
     assert r.status_code == 200
-    assert "5,500,000" in r.text
+    assert "5.500.000" in r.text
     # ngày sai định dạng
     r = client.get("/ceo?from=abc&to=2026-10-10")
     assert r.status_code == 200
-    assert "5,500,000" in r.text
+    assert "5.500.000" in r.text
     # khoảng dài hơn 366 ngày
     r = client.get("/ceo?from=2024-01-01&to=2026-10-10")
     assert r.status_code == 200
-    assert "5,500,000" in r.text
+    assert "5.500.000" in r.text
 
 
 # --- xem 1 ngày quá khứ = khoảng from=to -------------------------------------
@@ -516,21 +516,21 @@ def test_ceo_route_view_past_date(client):
     assert r.status_code == 200
     html = r.text
     assert "20/09/2026" in html  # nhãn khoảng trên nút chọn
-    assert "5,400" in html  # doanh thu của đúng ngày 20/09
+    assert "5.400" in html  # doanh thu của đúng ngày 20/09
     assert "Doanh thu trong khoảng" in html
 
 
 def test_ceo_route_future_or_bad_range_no_crash(client):
     create_owner(client)
     _seed_up(client)
-    # Khoảng ở tương lai: không có dữ liệu -> thẻ hiện "No Data", không crash
+    # Khoảng ở tương lai: không có dữ liệu -> thẻ hiện "Chưa có", không crash
     r = client.get("/ceo?from=2999-01-01&to=2999-01-07")
     assert r.status_code == 200
-    assert "No Data" in r.text
+    assert "Chưa có" in r.text
     # Sai định dạng -> mặc định 7 ngày qua (tổng 3tr + 2.5tr)
     r = client.get("/ceo?from=20-09-2026&to=x")
     assert r.status_code == 200
-    assert "5,500,000" in r.text
+    assert "5.500.000" in r.text
 
 
 def test_ceo_route_date_custom_forbidden_for_plain_staff(client):
@@ -559,7 +559,7 @@ def test_range_headline_totals_and_delta(client):
     assert m["revenue"]["delta_pct"] == 448.7  # (10974-2000)/2000
     # Khoảng liền trước dài bằng nhau (61 ngày): 02/07 - 31/08
     assert (h["prev_start"], h["prev_end"]) == ("2026-07-02", "2026-08-31")
-    assert h["prev_label"] == "02/07 – 31/08"  # noqa: RUF001
+    assert h["prev_label"] == "02/07 – 31/08/2026"  # noqa: RUF001
     for key in ("total", "tasks", "done", "pct", "overdue"):
         assert key in h["checklist"]
 
@@ -591,7 +591,7 @@ def test_ceo_route_range_mode(client):
     assert "Doanh thu trong khoảng" in html
     assert "Chi phí ads trong khoảng" in html
     assert "Checklist trong khoảng" in html
-    assert "10,974" in html  # tổng doanh thu cả khoảng: 5.400 + 5.574
+    assert "10.974" in html  # tổng doanh thu cả khoảng: 5.400 + 5.574
 
 
 def test_ceo_route_range_future_end_still_counts_today(client):
@@ -603,7 +603,7 @@ def test_ceo_route_range_future_end_still_counts_today(client):
     # lai chưa có số, tổng vẫn gồm đúng dữ liệu đã nhập tới hôm nay.
     r = client.get(f"/ceo?from={ceo._shift(today, -9)}&to={ceo._shift(today, 30)}")
     assert r.status_code == 200
-    assert "1,234,000" in r.text
+    assert "1.234.000" in r.text
 
 
 def test_ceo_route_range_invalid_falls_back(client):
@@ -667,7 +667,7 @@ def test_ceo_route_preset_last7_totals(client):
     assert r.status_code == 200
     html = r.text
     assert "Doanh thu trong khoảng" in html
-    assert "3,000,000" in html  # chỉ cộng 2 ngày trong 7 ngày qua
+    assert "3.000.000" in html  # chỉ cộng 2 ngày trong 7 ngày qua
     # Preset "7 ngày qua" đang active trên bộ chọn
     assert "rp-preset active" in html
     assert f'href="/ceo?from={f7}&to={today}"' in html

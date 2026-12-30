@@ -57,7 +57,7 @@
     </div>
   </div>
   {% if not rollup.cancelled and not rollup.excluded and rollup.recon != "ok" and can_import %}
-  <form method="post" action="/analysis/don-hang/don/{{ rollup.order_id }}/exclude?shop={{ shop|urlencode }}" onsubmit="return confirm('Xác nhận loại trừ đơn này khỏi hàng chờ đối soát? Đơn vẫn nằm ngoài KPI chính.');">
+  <form method="post" action="/analysis/don-hang/don/{{ rollup.order_id }}/exclude?shop={{ shop|urlencode }}" data-confirm="Xác nhận loại trừ đơn này khỏi hàng chờ đối soát? Đơn vẫn nằm ngoài KPI chính.">
     <button type="submit" class="btn btn-secondary btn-sm">Xác nhận loại trừ đơn này</button>
   </form>
   {% endif %}

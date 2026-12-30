@@ -2,11 +2,11 @@
 {% from "_period_bar.html" import range_picker %}
 {% from "_platform_tabs.html" import platform_tabs %}
 {% set nav_active = "analysis" %}
-{% block title %}Đơn hàng Shopee — {{ app_name }}{% endblock %}
+{% block title %}Phân tích đơn hàng Shopee — {{ app_name }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>Phân tích</h1>
-  <p class="muted">Phân tích chuyên sâu file đơn hàng xuất từ Shopee Seller Centre</p>
+  <h1>Phân tích đơn hàng Shopee</h1>
+  <p class="muted">Phân tích file đơn hàng xuất từ Shopee Seller Centre. Đây là số theo file đơn đã nạp, khác doanh thu Báo cáo ngày và GMV quảng cáo ở GMV Max — không cộng ba nguồn này với nhau.</p>
 </div>
 {{ platform_tabs('shopee') }}
 
@@ -38,7 +38,7 @@
     </div>
     {{ range_picker("/analysis/don-hang", rng, extra) }}
     {% if can_export %}
-    <a class="btn btn-ghost btn-sm" href="/analysis/don-hang/export?from={{ rng.cur_start }}&to={{ rng.cur_end }}{% if flt.shop %}&shop={{ flt.shop }}{% endif %}{% if flt.status %}&status={{ flt.status }}{% endif %}">⬇️ Xuất CSV</a>
+    <a class="btn btn-ghost btn-sm" href="/analysis/don-hang/export?from={{ rng.cur_start }}&to={{ rng.cur_end }}{% if flt.shop %}&shop={{ flt.shop|urlencode }}{% endif %}{% if flt.status %}&status={{ flt.status|urlencode }}{% endif %}">⬇️ Xuất CSV</a>
     {% endif %}
   </form>
   <div class="tabs">
@@ -112,6 +112,7 @@
       </tr>
     </tbody>
   </table></div>
+  <p class="kpi-note">Phạm vi đếm: số đơn/dòng gồm cả đơn hủy và đơn chưa đối soát; tiền KPI chính chỉ gồm đơn đã đối soát. Xu hướng: cột số đơn gồm cả đơn hủy, cột AT chỉ gồm đơn KPI chính. Đơn khớp AD nhưng AT lệch lớn hoặc các dòng xung đột trạng thái sẽ bị gắn cờ, không vào KPI chính.</p>
   <p class="kpi-note">Nguồn: file đơn Shopee đã nhập. KPI tiền ở trên CHỈ tính đơn đã đối soát khớp (công thức gốc, hoặc khớp khi tính thêm AK × 100 + phí ship người mua trả AQ) và không bị gắn cờ; đơn chưa khớp được giữ riêng ở bảng "Chưa đối soát" cho đến khi kiểm tra xong hoặc được xác nhận loại trừ — tránh cộng tiền chưa chắc chắn vào KPI. Giá trị sau voucher của 1 dòng = AC × AA − AE − AG (AC = tiền trước voucher, AA = số lượng, AE = voucher shop, AG = voucher Shopee); riêng đơn mà AE/AG được ghi CẤP ĐƠN (lặp giống hệt ở mọi dòng và trừ 1 lần mới khớp đối soát) thì giá trị của đơn trừ khoản đó 1 lần. {{ at_label }} là số cấp đơn — chỉ cộng 1 lần/đơn khi mọi dòng ghi AT giống nhau. Phạm vi: ngày đặt hàng trong khoảng đang chọn; các chỉ số tiền LOẠI TRỪ đơn Đã hủy.</p>
 
   <div class="card-head"><h3>Xu hướng theo ngày</h3></div>
@@ -408,7 +409,7 @@
         <td>
           <a class="btn btn-ghost btn-sm" href="/analysis/don-hang/don/{{ r.order_id }}?shop={{ r.shop|urlencode }}">Chi tiết</a>
           {% if can_import %}
-          <form method="post" action="/analysis/don-hang/don/{{ r.order_id }}/exclude?shop={{ r.shop|urlencode }}" onsubmit="return confirm('Xác nhận loại trừ đơn {{ r.order_id }} khỏi hàng chờ? Đơn vẫn nằm ngoài KPI chính nhưng không còn bị tính là chờ kiểm tra.');" style="display:inline">
+          <form method="post" action="/analysis/don-hang/don/{{ r.order_id }}/exclude?shop={{ r.shop|urlencode }}" data-confirm="Xác nhận loại trừ đơn {{ r.order_id }} khỏi hàng chờ? Đơn vẫn nằm ngoài KPI chính nhưng không còn bị tính là chờ kiểm tra." style="display:inline">
             <button type="submit" class="btn btn-ghost btn-sm">Xác nhận loại trừ</button>
           </form>
           {% endif %}
@@ -488,7 +489,7 @@
       <button type="submit" class="btn btn-primary btn-sm">Xem trước khi nhập</button>
     </div>
   </form>
-  <p class="kpi-note">Luồng nhập an toàn: tải lên → XEM TRƯỚC (chưa ghi gì) → xác nhận mới ghi. File không có cột shop nên phải chọn shop ở bước này; khóa chống trùng gồm shop + mã đơn + dấu vân tay dòng. Nạp lại cùng file không làm tăng số đơn/doanh thu.</p>
+  <p class="kpi-note">Luồng nhập an toàn: tải lên → XEM TRƯỚC (chưa ghi gì) → xác nhận mới ghi. File không có cột shop nên phải chọn shop ở bước này; khóa chống trùng gồm shop + mã đơn + dấu vân tay dòng. Nạp lại cùng file không nhân đôi; dòng đã đổi trạng thái/tiền/phí sẽ được cập nhật.</p>
   {% else %}
   <div class="alert">Tài khoản của bạn không có quyền nhập file đơn hàng.</div>
   {% endif %}
@@ -507,7 +508,7 @@
           <a class="btn btn-ghost btn-sm" href="/analysis/don-hang/import/{{ b.id }}/file">⬇️ Tải file gốc</a>
           {% endif %}
           {% if can_import %}
-          <form method="post" action="/analysis/don-hang/import/{{ b.id }}/delete" onsubmit="return confirm('Xoá đợt nhập #{{ b.id }}? Chỉ xoá các dòng do đợt này ghi lần đầu.');">
+          <form method="post" action="/analysis/don-hang/import/{{ b.id }}/delete" data-confirm="Xoá đợt nhập #{{ b.id }}? Chỉ xoá các dòng do đợt này ghi lần đầu.">
             <button type="submit" class="btn btn-ghost btn-sm">Xoá đợt nhập</button>
           </form>
           {% endif %}

@@ -1,6 +1,7 @@
 """Apyko Agency — FastAPI app.
 
-Chạy: uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}
+Chạy trên máy cá nhân: uvicorn app.main:app --host 127.0.0.1 --port 8000
+Chỉ bind 0.0.0.0 khi thật sự cần máy khác trong LAN truy cập.
 Cấu hình qua biến môi trường, xem app/config.py và .env.example.
 """
 
@@ -9,8 +10,11 @@ import os
 import threading
 import time
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import HTTPException as FastAPIHTTPException
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import Response
@@ -66,13 +70,50 @@ class _ExtensionImportCorsMiddleware(BaseHTTPMiddleware):
         return response
 
 
-app = FastAPI(title=config.APP_NAME, docs_url="/docs", redoc_url=None)
+_ENABLE_DOCS = os.environ.get("ENABLE_DOCS", "").lower() in ("1", "true", "yes")
+app = FastAPI(
+    title=config.APP_NAME,
+    docs_url="/docs" if _ENABLE_DOCS else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if _ENABLE_DOCS else None,
+)
 # Nén gzip response >= 1KB: giảm băng thông HTML/JSON trên đường Render free.
+class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        return response
+
+
+app.add_middleware(_SecurityHeadersMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(_StaticCacheMiddleware)
 app.add_middleware(_ExtensionImportCorsMiddleware)
 app.mount("/static", StaticFiles(directory=os.path.join(_PROJECT_DIR, "static")), name="static")
 app.include_router(router)
+
+_error_templates = Jinja2Templates(
+    directory=os.path.join(_PROJECT_DIR, "templates")
+)
+
+
+@app.exception_handler(FastAPIHTTPException)
+async def _http_exception_handler(request: Request, exc: FastAPIHTTPException):
+    detail = str(exc.detail or "Đã xảy ra lỗi.")
+    accept = request.headers.get("accept", "")
+    if request.url.path.startswith("/api/") or "application/json" in accept:
+        return JSONResponse({"detail": detail}, status_code=exc.status_code)
+    title = {
+        403: "Không có quyền truy cập",
+        404: "Không tìm thấy trang",
+    }.get(exc.status_code, "Đã xảy ra lỗi")
+    return _error_templates.TemplateResponse(
+        "error.html",
+        {"request": request, "title": title, "detail": detail},
+        status_code=exc.status_code,
+    )
 
 
 def _bootstrap_owner_from_env() -> None:

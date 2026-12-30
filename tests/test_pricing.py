@@ -287,7 +287,12 @@ def test_staff_edit_perm_but_no_delete(staff_no_edit):
     target = db.get_user_by_username("nv_xem")
     staff_no_edit.post(
         f"/accounts/{target['id']}/perms",
-        data={"sidebar_products": "on", "can_add_edit_products": "on"},
+        data={
+            "sidebar_products": "on",
+            "sidebar_uni": "on",
+            "sidebar_pricing": "on",
+            "can_add_edit_products": "on",
+        },
     )
     logout(staff_no_edit)
     login(staff_no_edit, "nv_xem", "matkhau123")

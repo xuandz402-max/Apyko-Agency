@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from . import database as db
 from .ceo import ROAS_WARN, STALE_DAYS
-from .gmv import calc_gmv
+from .gmv import calc_gmv, entry_end, select_entries_for_range
 
 # Ngưỡng giảm (%) cho quy tắc gmv_drop / roas_drop: giảm trên mức này mới báo.
 DROP_PCT = 30.0
@@ -59,6 +59,8 @@ def _day_sums(entries: list) -> dict:
     """{date_str: (doanh thu VNĐ, chi phí VNĐ)} cộng dồn theo ngày."""
     sums: dict[str, tuple] = {}
     for e in entries:
+        if entry_end(e) != e["date"]:
+            continue  # dòng gộp kỳ không dồn vào ngày bắt đầu trên biểu đồ ngày
         rev, cost = sums.get(e["date"], (0.0, 0.0))
         sums[e["date"]] = (
             rev + float(e.get("revenue_vnd") or 0),
@@ -119,11 +121,9 @@ def product_totals(days: int, today) -> list:
     grouped = _entries_by_product()
     totals = []
     for product in db.gmv_list_products():
-        entries = [
-            e
-            for e in grouped.get(product["id"], [])
-            if start <= e["date"] <= end_s
-        ]
+        entries, _excluded = select_entries_for_range(
+            grouped.get(product["id"], []), start, end_s
+        )
         if not entries:
             continue
         rev = sum(float(e.get("revenue_vnd") or 0) for e in entries)
@@ -149,18 +149,21 @@ def range_totals(start: str, end: str) -> dict:
     số ngày gần nhất). Không entry nào trong khoảng -> các chỉ số None.
     ROAS kỳ = tổng GMV / tổng chi phí của cả khoảng (toàn bộ bằng VNĐ).
     """
-    rev = 0.0
-    cost = 0.0
-    count = 0
-    for entry in db.gmv_all_entries():
-        if start <= entry["date"] <= end:
-            count += 1
-            rev += float(entry.get("revenue_vnd") or 0)
-            cost += float(entry.get("ad_cost") or 0)
+    included, excluded = select_entries_for_range(db.gmv_all_entries(), start, end)
+    rev = sum(float(e.get("revenue_vnd") or 0) for e in included)
+    cost = sum(float(e.get("ad_cost") or 0) for e in included)
+    count = len(included)
     if count == 0:
-        return {"entries": 0, "gmv_vnd": None, "cost_vnd": None, "roas": None}
+        return {
+            "entries": 0,
+            "excluded_range_entries": excluded,
+            "gmv_vnd": None,
+            "cost_vnd": None,
+            "roas": None,
+        }
     return {
         "entries": count,
+        "excluded_range_entries": excluded,
         "gmv_vnd": round(rev),
         "cost_vnd": round(cost),
         "roas": round(rev / cost, 2) if cost != 0 else None,
@@ -188,10 +191,11 @@ def gmv_alerts(today) -> list:
         pid = product["id"]
         name = product["name"]
         entries = grouped.get(pid, [])
-        latest = entries[-1] if entries else None
+        latest = max(entries, key=lambda e: (entry_end(e), e["date"])) if entries else None
+        single_entries = [e for e in entries if entry_end(e) == e["date"]]
 
         # Quy tắc 2 — stale: không entry nào trong STALE_DAYS ngày gần nhất.
-        if latest is None or latest["date"] < stale_cutoff:
+        if latest is None or entry_end(latest) < stale_cutoff:
             if latest is None:
                 message = (
                     f"{name} chưa có số liệu quảng cáo nào"
@@ -200,7 +204,7 @@ def gmv_alerts(today) -> list:
             else:
                 message = (
                     f"{name} chưa có số liệu {STALE_DAYS} ngày gần nhất"
-                    f" (mới nhất: {latest['date']})."
+                    f" (mới nhất: {entry_end(latest)})."
                 )
             alerts.append(
                 {
@@ -212,9 +216,10 @@ def gmv_alerts(today) -> list:
                 }
             )
 
-        if latest is not None:
-            # Quy tắc 1 — ROAS của ngày có số mới nhất dưới ngưỡng.
-            roas = calc_gmv(latest)["roas"]
+        if single_entries:
+            # Quy tắc 1 — ROAS của ngày đơn mới nhất dưới ngưỡng.
+            latest_single = single_entries[-1]
+            roas = calc_gmv(latest_single)["roas"]
             if roas is not None and roas < ROAS_WARN:
                 alerts.append(
                     {
@@ -222,7 +227,7 @@ def gmv_alerts(today) -> list:
                         "product_name": name,
                         "rule": "roas_low",
                         "message": (
-                            f"ROAS hôm nay của {name} chỉ đạt {roas}"
+                            f"ROAS ngày {latest_single['date']} của {name} chỉ đạt {roas}"
                             f" — dưới ngưỡng {ROAS_WARN}."
                         ),
                         "severity": "high",
@@ -230,9 +235,9 @@ def gmv_alerts(today) -> list:
                 )
 
         # Quy tắc 3 & 4 — so 2 cửa sổ ngày-có-số (tối thiểu 4 ngày có số).
-        if len(entries) >= 4:
-            rev_recent, cost_recent = _window(entries, -3, None)
-            rev_prev, cost_prev = _window(entries, -6, -3)
+        if len(single_entries) >= 4:
+            rev_recent, cost_recent = _window(single_entries, -3, None)
+            rev_prev, cost_prev = _window(single_entries, -6, -3)
             if rev_prev > 0:
                 drop = (rev_prev - rev_recent) / rev_prev * 100
                 if drop > DROP_PCT:

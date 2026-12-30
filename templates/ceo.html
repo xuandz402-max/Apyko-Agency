@@ -28,7 +28,7 @@
 
 <div class="page-head">
   <h1>👑 Dashboard CEO</h1>
-  <p class="muted">Tổng quan toàn hệ thống theo khoảng ngày đã chọn — số thật từ Báo cáo ngày, GMV Max Shopee và Daily Checklist.</p>
+  <p class="muted">Tổng quan toàn hệ thống theo khoảng ngày đã chọn — số thật từ Báo cáo ngày, GMV Max Shopee và Daily Checklist. Đây là số dùng chung toàn app, chưa tách riêng từng shop.</p>
   <p class="ceo-clock" id="ceoClock">🕒 {{ now_text }} (giờ Việt Nam)</p>
 </div>
 
@@ -36,21 +36,22 @@
 <div class="card">
   <div class="card-head"><h2>🗓️ Khoảng ngày đang xem</h2></div>
   {{ range_picker("/ceo", rng) }}
-  <p class="muted per-note">Đang xem: <strong>{{ rng.label_cur }}</strong>{% if rng.preset != "custom" %} ({{ rng.preset_label }}){% endif %} · so với khoảng liền trước <strong>{{ rng.label_prev }}</strong> — 5 thẻ dưới đây là TỔNG của cả khoảng. Số tăng hiện màu xanh lá ▲, giảm hiện màu đỏ ▼; khoảng trước = 0 hoặc thiếu dữ liệu thì không hiện %.</p>
+  <p class="muted per-note">Đang xem: <strong>{{ rng.label_cur }}</strong>{% if rng.preset != "custom" %} ({{ rng.preset_label }}){% endif %} · so với khoảng liền trước <strong>{{ rng.label_prev }}</strong> — 5 thẻ dưới đây là TỔNG của cả khoảng. Màu theo hướng tốt/xấu của từng chỉ số (chi phí ads tăng không hiện xanh như doanh thu); khoảng trước = 0 hoặc thiếu dữ liệu thì không hiện %.</p>
 </div>
 
-{% macro range_card(label, metric, kind) %}
+{% macro range_card(label, metric, kind, lower_is_better=false) %}
   <div class="stat-card">
     <div class="stat-label">{{ label }}</div>
     {% if metric.cur is not none %}
-    <div class="stat-value">{% if kind == "money" %}{{ "{:,.0f}".format(metric.cur) }}₫{% else %}{{ metric.cur }}{% endif %}</div>
+    <div class="stat-value">{% if kind == "money" %}{{ "{:,.0f}".format(metric.cur).replace(",", ".") }}₫{% else %}{{ metric.cur }}{% endif %}</div>
     {% if metric.delta_pct is not none %}
-    <div class="{% if metric.delta_pct >= 0 %}delta-up{% else %}delta-down{% endif %}">{% if metric.delta_pct >= 0 %}▲{% else %}▼{% endif %} {{ "%+.1f"|format(metric.delta_pct) }}% so với khoảng liền trước ({{ rng.label_prev }})</div>
+    {% set good = (metric.delta_pct <= 0 if lower_is_better else metric.delta_pct >= 0) %}
+    <div class="{% if good %}delta-up{% else %}delta-down{% endif %}">{% if metric.delta_pct >= 0 %}▲{% else %}▼{% endif %} {{ "%+.1f"|format(metric.delta_pct) }}% so với khoảng liền trước ({{ rng.label_prev }})</div>
     {% else %}
     <div class="muted">— (chưa so sánh được)</div>
     {% endif %}
     {% else %}
-    <div class="stat-value">No Data</div>
+    <div class="stat-value">Chưa có</div>
     <div class="muted">Chưa có dữ liệu trong khoảng</div>
     {% endif %}
   </div>
@@ -58,7 +59,7 @@
 
 <div class="stats">
   {{ range_card("Doanh thu trong khoảng", range_cards.metrics.revenue, "money") }}
-  {{ range_card("Chi phí ads trong khoảng", range_cards.metrics.ads_cost, "money") }}
+  {{ range_card("Chi phí ads trong khoảng", range_cards.metrics.ads_cost, "money", true) }}
   {{ range_card("ROAS trong khoảng", range_cards.metrics.roas, "roas") }}
   {{ range_card("GMV quảng cáo trong khoảng (VNĐ)", range_cards.metrics.gmv_vnd, "money") }}
   <div class="stat-card">
@@ -67,6 +68,25 @@
     <div class="muted">{{ range_cards.checklist.pct }}% hoàn thành{% if range_cards.checklist.overdue %} · <span class="text-red"><strong>{{ range_cards.checklist.overdue }} quá hạn</strong></span>{% endif %}</div>
   </div>
 </div>
+{% if range_cards.coverage %}<p class="muted small">Độ phủ Báo cáo ngày: khoảng này có số {{ range_cards.coverage.cur.report_days }}/{{ range_cards.coverage.cur.total_days }} ngày; khoảng trước {{ range_cards.coverage.prev.report_days }}/{{ range_cards.coverage.prev.total_days }} ngày. Ngày chưa nhập bị bỏ qua, không tính 0 — hai kỳ lệch độ phủ thì % thay đổi chỉ để tham khảo.{% if range_cards.coverage.cur.gmv_excluded_range_entries or range_cards.coverage.prev.gmv_excluded_range_entries %} Có dòng GMV gộp kỳ bị loại khỏi tổng để tránh cộng trùng với dòng từng ngày hoặc vì khoảng dòng không nằm trọn trong khoảng xem.{% endif %}</p>{% endif %}
+<p class="muted small"><strong>Đọc số cho đúng:</strong> Doanh thu, chi phí ads và ROAS lấy từ <strong>Báo cáo ngày</strong> (ROAS = GMV quảng cáo trong Báo cáo ngày ÷ chi phí ads). Thẻ <strong>GMV quảng cáo</strong> lấy riêng từ <strong>GMV Max</strong> theo camp/sản phẩm — đây là doanh thu ghi nhận cho quảng cáo, <strong>không cộng thêm</strong> vào doanh thu.</p>
+
+{% if lenamuse_summary %}
+{% set lm = lenamuse_summary %}
+<div class="card lm-ceo-strip">
+  <div class="lm-ceo-main">
+    <strong>👟 {{ lm.settings.shop_name }}</strong>
+    <span>
+      {% if lm.kpi.revenue is none %}chưa có doanh thu kỳ mục tiêu
+      {% else %}{{ "{:,.0f}".format(lm.kpi.revenue).replace(",", ".") }}đ / {{ "{:,.0f}".format(lm.kpi.target).replace(",", ".") }}đ
+      ({% if lm.kpi.progress_pct is none %}chưa có %{% else %}{{ lm.kpi.progress_pct|string|replace(".", ",") }}%{% endif %}){% endif %}
+    </span>
+    <span class="muted">Mã trọng tâm đạt {{ lm.focus_ok }}/{{ lm.focus_total }}{% if lm.alert_skus %} · cần xem {{ lm.alert_skus|join(", ") }}{% endif %}</span>
+    {% if lm.top_action %}<span class="muted">Việc đầu: {{ lm.top_action.title }}</span>{% endif %}
+  </div>
+  <a class="btn btn-secondary btn-sm" href="/lenamuse">Mở LenaMuse →</a>
+</div>
+{% endif %}
 
 <div class="card">
   <div class="card-head"><h2>⚠️ Cần chú ý</h2></div>
@@ -77,7 +97,7 @@
       <tr>
         <td style="width:110px">{% if a.level == 'red' %}<span class="cl-badge cl-overdue">Cần xử lý</span>{% else %}<span class="badge badge-need">Lưu ý</span>{% endif %}</td>
         <td><strong>{{ a.title }}</strong><br><span class="muted">{{ a.detail }}</span></td>
-        <td style="width:120px"><a href="{{ a.link }}" class="link">Mở →</a></td>
+        <td style="width:120px">{% if (a.link.startswith('/bao-cao') and grants.daily) or (a.link.startswith('/gmv') and grants.gmv) or (a.link.startswith('/checklist') and (grants.checklist or user.can_checklist_leader or user.can_checklist_admin or user.is_owner)) %}<a href="{{ a.link }}" class="link">Mở →</a>{% else %}<span class="muted">Chưa có quyền mở mục này</span>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
@@ -95,7 +115,7 @@
     <tbody>
     {% for u in ov.checklist_today.per_user %}
       <tr>
-        <td><a href="/checklist?date={{ today }}&assignee={{ u.user_id }}" class="link"><strong>{{ u.name }}</strong></a></td>
+        <td>{% if grants.checklist %}<a href="/checklist?date={{ today }}&assignee={{ u.user_id }}" class="link"><strong>{{ u.name }}</strong></a>{% else %}<strong>{{ u.name }}</strong>{% endif %}</td>
         <td>{{ u.total }}</td>
         <td>{{ u.done }}</td>
         <td>{% if u.overdue %}<span class="cl-badge cl-overdue">{{ u.overdue }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
@@ -113,15 +133,15 @@
 </div>
 
 <div class="card">
-  <div class="card-head"><h2>Doanh thu 7 ngày gần nhất</h2><a href="/bao-cao" class="link">Báo cáo ngày →</a></div>
+  <div class="card-head"><h2>Doanh thu Báo cáo ngày — 7 ngày gần nhất</h2>{% if grants.daily %}<a href="/bao-cao" class="link">Báo cáo ngày →</a>{% endif %}</div>
   <div class="table-wrap"><table class="table">
     <thead><tr><th>Ngày</th><th>Tổng doanh thu</th><th>Chi phí ads</th><th>ROAS</th></tr></thead>
     <tbody>
     {% for r in ov.revenue_7d %}
       <tr>
         <td>{{ r.date[8:10] }}/{{ r.date[5:7] }}/{{ r.date[0:4] }}</td>
-        <td>{% if r.total_rev is not none %}{{ "{:,.0f}".format(r.total_rev) }}₫{% else %}—{% endif %}</td>
-        <td>{% if r.ads_cost is not none %}{{ "{:,.0f}".format(r.ads_cost) }}₫{% else %}—{% endif %}</td>
+        <td>{% if r.total_rev is not none %}{{ "{:,.0f}".format(r.total_rev).replace(",", ".") }}₫{% else %}—{% endif %}</td>
+        <td>{% if r.ads_cost is not none %}{{ "{:,.0f}".format(r.ads_cost).replace(",", ".") }}₫{% else %}—{% endif %}</td>
         <td>{{ r.roas if r.roas is not none else "—" }}</td>
       </tr>
     {% endfor %}

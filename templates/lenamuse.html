@@ -1,0 +1,309 @@
+{% extends "base.html" %}
+{% set nav_active = "lenamuse" %}
+{% block title %}LenaMuse · {{ app_name }}{% endblock %}
+
+{% macro money(value) -%}
+{% if value is none %}chưa có{% else %}{{ "{:,.0f}".format(value).replace(",", ".") }}đ{% endif %}
+{%- endmacro %}
+{% macro pct(value, digits=1) -%}
+{% if value is none %}chưa có{% else %}{{ ("%.{}f".format(digits))|format(value)|replace(".", ",") }}%{% endif %}
+{%- endmacro %}
+{% macro dmy(iso) -%}
+{% if iso %}{{ iso[8:10] }}/{{ iso[5:7] }}/{{ iso[0:4] }}{% else %}chưa có{% endif %}
+{%- endmacro %}
+
+{% block content %}
+{% set s = lm.settings %}
+{% set k = lm.kpi %}
+<div class="page-head">
+  <div>
+    <h1>👟 {{ s.shop_name }}</h1>
+    <p class="muted">{{ s.platform }} · Kỳ mục tiêu {{ dmy(s.goal_start) }} – {{ dmy(s.goal_end) }} · {{ k.state_label }}</p>
+  </div>
+  <div class="page-actions">
+    {% if grants.daily %}<a class="btn btn-secondary btn-sm" href="/bao-cao">Báo cáo ngày</a>{% endif %}
+    {% if grants.gmv %}<a class="btn btn-secondary btn-sm" href="/gmv">GMV Max</a>{% endif %}
+    {% if grants.pricing %}<a class="btn btn-secondary btn-sm" href="/dinh-gia">Định giá</a>{% endif %}
+  </div>
+</div>
+
+<div class="alert alert-ok"><strong>Phạm vi số:</strong> Báo cáo ngày, GMV Max, Định giá và Sản phẩm hiện là số <strong>dùng chung toàn app</strong>, chưa tách riêng theo shop. Đơn chờ gửi, phí từng đơn và đơn từ file được lọc theo tên shop <strong>{{ s.shop_name }}</strong>. Nếu nhập số của shop khác vào các module dùng chung, trang này sẽ cộng lẫn — hãy chỉ nhập số LenaMuse vào đó cho tới khi app có chiều shop riêng.</div>
+{% if msg %}<div class="alert alert-ok">{{ msg }}</div>{% endif %}
+{% if errors %}
+<div class="alert alert-error">
+  <strong>Chưa lưu được hồ sơ.</strong>
+  <ul class="lm-error-list">
+    {% for message in errors.values() %}<li>{{ message }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<div class="stats lm-stats">
+  <div class="stat-card">
+    <div class="stat-label">Doanh thu kỳ mục tiêu</div>
+    <div class="stat-value">{{ money(k.revenue) }}</div>
+    <div class="muted">
+      {% if k.revenue is none %}Chưa có Báo cáo ngày trong kỳ
+      {% else %}{{ k.days_with_data }} ngày có số · mới nhất {{ dmy(k.latest_report_date) }}{% endif %}
+    </div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Tiến độ mục tiêu</div>
+    <div class="stat-value">{{ pct(k.progress_pct) }}</div>
+    <div class="progress progress-lg" aria-hidden="true">
+      <div class="progress-bar" style="width: {{ k.progress_bar_pct }}%"></div>
+    </div>
+    <div class="muted">{{ money(k.revenue) }} / {{ money(k.target) }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Còn thiếu</div>
+    <div class="stat-value">{{ money(k.remaining_money) }}</div>
+    <div class="muted">
+      {% if k.reached %}Đã đạt mục tiêu doanh thu
+      {% elif k.needed_per_day is none %}Kỳ đã kết thúc, chưa đạt mục tiêu
+      {% else %}Cần {{ money(k.needed_per_day) }}/ngày · còn {{ k.remaining_days }} ngày tính cả hôm nay{% endif %}
+    </div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Ads trong kỳ</div>
+    <div class="stat-value">{{ money(k.ads_cost) }}</div>
+    <div class="muted">
+      {% if k.ads_cost is none %}Chưa có số ads trong kỳ
+      {% else %}Ads/doanh thu {{ pct(k.ads_pct, 2) }} · trần {{ pct(s.ads_cap_pct) }} · ROAS {% if k.roas is none %}chưa có{% else %}{{ k.roas|string|replace(".", ",") }}{% endif %}{% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="grid-2 lm-grid">
+  <div class="card">
+    <div class="card-head"><h2>🎯 Nhịp mục tiêu</h2></div>
+    <div class="table-wrap"><table class="table kv">
+      <tbody>
+        <tr><td>Trạng thái kỳ</td><td><strong>{{ k.state_label }}</strong></td></tr>
+        <tr><td>Ngày đã tính / còn lại</td><td>{{ k.elapsed_days }} ngày tính cả hôm nay / {{ k.remaining_days }} ngày tính cả hôm nay (tổng kỳ {{ k.total_days }} ngày)</td></tr>
+        <tr><td>Nhịp hiện tại</td><td>{% if k.pace_per_elapsed_day is none %}chưa có{% else %}<strong>{{ money(k.pace_per_elapsed_day) }}/ngày</strong>{% endif %}</td></tr>
+        <tr><td>Trung bình ngày có báo cáo</td><td>{% if k.pace_per_reported_day is none %}chưa có{% else %}{{ money(k.pace_per_reported_day) }}/ngày{% endif %}</td></tr>
+        <tr><td>Cần đạt mỗi ngày còn lại</td><td>{% if k.needed_per_day is none %}chưa tính được{% else %}<strong>{{ money(k.needed_per_day) }}/ngày</strong>{% endif %}</td></tr>
+        <tr><td>Trần lỗ/tháng · voucher · vận hành</td><td>{{ money(s.monthly_loss_cap) }} · {{ money(s.shop_voucher) }} · {{ money(s.operating_cost_per_order) }}/đơn</td></tr>
+      </tbody>
+    </table></div>
+    <p class="muted small">Doanh thu và ads chỉ lấy từ Báo cáo ngày thật trong kỳ. Ngày chưa nhập không tính là 0.</p>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>✅ Việc ưu tiên</h2>{% if grants.checklist %}<a href="/checklist" class="link">Daily Checklist →</a>{% endif %}</div>
+    <ol class="lm-actions">
+      {% for action in lm.actions %}
+      <li>
+        <div>
+          <strong>{{ action.title }}</strong>
+          <div class="muted">{{ action.reason }}</div>
+        </div>
+        {% if (action.link.startswith('/bao-cao') and grants.daily) or (action.link.startswith('/gmv') and grants.gmv) or (action.link.startswith('/dinh-gia') and grants.pricing) or (action.link.startswith('/analysis') and grants.analysis) or (action.link.startswith('/checklist') and grants.checklist) or action.link.startswith('/lenamuse') %}<a class="btn btn-secondary btn-sm" href="{{ action.link }}">{{ action.link_label }}</a>{% else %}<span class="muted small">Chưa có quyền mở mục này</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    <p class="muted small">Đây là đề xuất việc từ số liệu hiện có. App không tự đổi giá, ads, listing hay nhắn khách.</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h2>👟 Mã trọng tâm &amp; bán hết tồn</h2>
+    <span class="muted">GMV 7 ngày gần nhất</span>
+  </div>
+  <div class="table-wrap"><table class="table table-compact lm-table">
+    <thead>
+      <tr>
+        <th>Mã</th><th class="num">Doanh thu ads 7 ngày</th><th class="num">Chi ads</th>
+        <th class="num">ROAS</th><th class="num">Click → đơn</th>
+        <th class="num">Biên lãi/đơn</th><th>Trạng thái</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in lm.sku_rows %}
+      <tr>
+        <td>
+          <strong>{{ row.sku }}</strong>
+          <div class="muted">{{ row.group_label }}</div>
+          {% if row.gmv_product_names %}<div class="muted small">GMV: {{ row.gmv_product_names|join(", ") }}</div>{% endif %}
+        </td>
+        <td class="num">
+          {% if row.gmv_revenue_7d is none %}chưa có{% else %}{{ money(row.gmv_revenue_7d) }}{% endif %}
+          <div class="muted small">số mới nhất {{ dmy(row.latest_gmv_date) }}</div>
+          {% if row.has_range_entry %}<div class="muted small">có dòng GMV gộp kỳ, không cộng vào 7 ngày</div>{% endif %}
+        </td>
+        <td class="num">{% if row.gmv_cost_7d is none %}chưa có{% else %}{{ money(row.gmv_cost_7d) }}{% endif %}</td>
+        <td class="num">
+          {% if row.roas_7d is none %}chưa có{% else %}{{ row.roas_7d|string|replace(".", ",") }}{% endif %}
+          {% if row.roas_floor %}<div class="muted small">ngưỡng {{ row.roas_floor|string|replace(".", ",") }}</div>{% endif %}
+        </td>
+        <td class="num">
+          {{ pct(row.click_to_order_pct, 2) }}
+          {% if row.clicks_7d is not none %}<div class="muted small">{{ row.conversions_7d }}/{{ row.clicks_7d }} click</div>{% endif %}
+        </td>
+        <td class="num">
+          {% if row.margin is none or row.margin.profit is none %}chưa có
+          {% else %}<strong class="{% if row.margin.profit < 0 %}text-red{% else %}text-green{% endif %}">{{ money(row.margin.profit) }}</strong>
+          <div class="muted small">{{ pct(row.margin.margin_pct, 2) }} · {{ row.margin.source }}</div>
+          <div class="muted small">bán {{ money(row.margin.selling_price) }} · vốn {{ money(row.margin.cost_price) }}</div>
+          {% endif %}
+        </td>
+        <td>
+          <div class="lm-badges">
+            {% for status in row.statuses %}
+            <span class="badge lm-badge-{{ status.level }}">{{ status.label }}</span>
+            {% endfor %}
+          </div>
+          <div class="lm-row-links">
+            {% if "no_gmv" in row.status_codes or "stale_gmv" in row.status_codes or "low_roas" in row.status_codes %}
+            {% if grants.gmv %}<a class="link" href="/gmv">GMV Max →</a>{% endif %}
+            {% endif %}
+            {% if "no_margin" in row.status_codes or "negative_margin" in row.status_codes or "below_floor" in row.status_codes %}
+            {% if grants.pricing %}<a class="link" href="/dinh-gia">Định giá →</a>{% endif %}
+            {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="muted small">Biên lãi lấy từ Định giá trước, thiếu mới lấy từ Sản phẩm; voucher và chi phí vận hành trong hồ sơ là ngưỡng tham chiếu, không trừ thêm vào biên để tránh tính hai lần. Mã bán hết tồn chỉ theo dõi để bán hết, không gợi ý nhập thêm.</p>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h2>📦 Đơn chờ gửi từ tiện ích Chrome</h2>
+    <span class="muted">Giữ chỗ tồn, không tự trừ tồn vật lý</span>
+  </div>
+  {% if not lm.pending.has_data %}
+  <p class="muted">Chưa có ảnh chụp đơn chờ gửi. Mở Seller Centre → Đơn hàng → tab <strong>Chờ lấy hàng</strong>, chờ danh sách hiện, mở tiện ích APYKO và bấm <strong>Gửi tất cả nguồn đã sẵn sàng</strong>.</p>
+  {% else %}
+  <div class="stats lm-stats">
+    <div class="stat-card"><div class="stat-label">Đơn chờ gửi</div><div class="stat-value">{{ lm.pending.orders }}</div><div class="muted">{{ lm.pending.lines }} dòng sản phẩm</div></div>
+    <div class="stat-card"><div class="stat-label">Tổng đôi chờ gửi</div><div class="stat-value">{{ lm.pending.pairs }}</div><div class="muted">Đầu vào giữ chỗ tồn</div></div>
+    <div class="stat-card"><div class="stat-label">Ghi lúc</div><div class="stat-value">{{ lm.pending.captured_display or "chưa rõ" }}</div><div class="muted">{% if lm.pending.age_hours is not none %}Cách đây {{ lm.pending.age_hours|string|replace(".", ",") }} giờ{% endif %}</div></div>
+    <div class="stat-card"><div class="stat-label">Dòng thiếu mã/màu/size</div><div class="stat-value">{{ lm.pending.missing_lines }}</div><div class="muted">Bổ sung mã trên Shopee nếu có</div></div>
+  </div>
+  {% if lm.pending.is_stale %}
+  <div class="alert alert-error"><strong>Số đơn chờ đã cũ hơn 24 giờ.</strong> Hãy mở lại tab Chờ lấy hàng và gửi ảnh chụp mới trước khi dùng để giữ chỗ tồn.</div>
+  {% endif %}
+  <div class="table-wrap"><table class="table table-compact lm-table">
+    <thead><tr><th>SKU</th><th>Màu</th><th>Size</th><th class="num">Số lượng</th></tr></thead>
+    <tbody>
+      {% for group in lm.pending.groups %}
+      <tr><td><strong>{{ group.sku }}</strong></td><td>{{ group.color }}</td><td>{{ group.size }}</td><td class="num">{{ group.qty }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h2>💰 Phí từng đơn đã lấy từ tiện ích</h2>
+    <span class="muted">Chỉ tổng khoản phí đọc được, chưa phải lãi</span>
+  </div>
+  {% if not lm.fees.has_data %}
+  <p class="muted">Chưa có phí từng đơn trong app. Mở Tài chính → Doanh thu → Đã thanh toán, chạy lấy phí trong tiện ích APYKO rồi bấm gửi về Apyko.</p>
+  {% else %}
+  <div class="stats lm-stats">
+    <div class="stat-card"><div class="stat-label">Đơn đã có bản ghi phí</div><div class="stat-value">{{ lm.fees.orders }}</div><div class="muted">{{ lm.fees.orders_with_fees }} đơn đọc được chi tiết phí</div></div>
+    <div class="stat-card"><div class="stat-label">Tổng khoản phí đọc được</div><div class="stat-value">{{ money(lm.fees.fee_total) }}</div><div class="muted">Theo nhãn phí/thuế/voucher, không cộng doanh thu/tổng thanh toán</div></div>
+    <div class="stat-card"><div class="stat-label">Kỳ thanh toán đã lấy</div><div class="stat-value">{{ lm.fees.date_from or "chưa rõ" }}</div><div class="muted">đến {{ lm.fees.date_to or "chưa rõ" }}</div></div>
+    <div class="stat-card"><div class="stat-label">Lấy phí gần nhất</div><div class="stat-value">{{ lm.fees.latest_extracted or "chưa rõ" }}</div><div class="muted">Gửi lại cùng mã đơn sẽ cập nhật, không nhân đôi</div></div>
+  </div>
+  {% if lm.fees.label_totals %}
+  <div class="table-wrap"><table class="table table-compact lm-table">
+    <thead><tr><th>Khoản phí</th><th class="num">Tổng đã đọc</th></tr></thead>
+    <tbody>
+      {% for item in lm.fees.label_totals %}
+      <tr><td>{{ item.label }}</td><td class="num">{{ money(item.amount) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+  <p class="muted small">Tổng phí ở đây là tổng các nhãn phí/thuế/voucher đọc được, chưa đối chiếu tự động với tổng thanh toán Shopee và chưa trừ giá vốn/ads/vận hành nên không tự kết luận lãi. Muốn lãi thật vẫn phải đối soát cùng doanh thu và giá vốn từng mã.</p>
+  {% endif %}
+</div>
+
+{% if lm.orders %}
+<div class="card">
+  <div class="card-head">
+    <h2>🧾 Đơn {{ s.shop_name }} trong kỳ</h2>
+    {% if grants.analysis %}<a href="/analysis/don-hang" class="link">Phân tích đơn hàng →</a>{% endif %}
+  </div>
+  <div class="stats lm-stats">
+    <div class="stat-card"><div class="stat-label">Tổng đơn</div><div class="stat-value">{{ lm.orders.orders }}</div><div class="muted">{{ lm.orders.main_orders }} đơn đã đối soát</div></div>
+    <div class="stat-card"><div class="stat-label">Doanh thu dòng hàng</div><div class="stat-value">{{ money(lm.orders.line_revenue) }}</div><div class="muted">Chỉ đơn đã đối soát, loại đơn hủy</div></div>
+    <div class="stat-card"><div class="stat-label">Tỷ lệ hủy</div><div class="stat-value">{{ pct(lm.orders.cancel_pct) }}</div><div class="muted">{{ lm.orders.cancelled }} đơn hủy</div></div>
+    <div class="stat-card"><div class="stat-label">Tỷ lệ trả</div><div class="stat-value">{{ pct(lm.orders.return_pct) }}</div><div class="muted">{{ lm.orders.return_orders }} đơn · {{ lm.orders.qty_returned }} đôi hoàn</div></div>
+  </div>
+  {% if lm.orders.pending_orders %}
+  <p class="muted">{{ lm.orders.pending_orders }} đơn chưa đối soát chưa tính vào doanh thu dòng hàng.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<details class="card lm-settings" {% if errors %}open{% endif %}>
+  <summary><strong>⚙️ Hồ sơ vận hành {{ s.shop_name }}</strong> <span class="muted">— bấm để sửa mục tiêu và ngưỡng</span></summary>
+  <form class="form lm-form" method="post" action="/lenamuse">
+    <div class="lm-form-grid">
+      <label>Tên shop
+        <input name="shop_name" value="{{ form_values.shop_name }}" maxlength="80" required>
+        {% if errors.shop_name %}<span class="field-error">{{ errors.shop_name }}</span>{% endif %}
+      </label>
+      <label>Sàn bán
+        <input name="platform" value="{{ form_values.platform }}" maxlength="40" required>
+        {% if errors.platform %}<span class="field-error">{{ errors.platform }}</span>{% endif %}
+      </label>
+      <label>Mã trọng tâm
+        <input name="focus_skus" value="{{ form_values.focus_skus }}" required>
+        <span class="muted small">Ngăn cách bằng dấu phẩy.</span>
+        {% if errors.focus_skus %}<span class="field-error">{{ errors.focus_skus }}</span>{% endif %}
+      </label>
+      <label>Mã bán hết tồn, không nhập thêm
+        <input name="clearance_skus" value="{{ form_values.clearance_skus }}">
+        <span class="muted small">Có thể để trống.</span>
+        {% if errors.clearance_skus %}<span class="field-error">{{ errors.clearance_skus }}</span>{% endif %}
+      </label>
+      <label>Doanh thu mục tiêu (đ)
+        <input class="money" inputmode="numeric" name="revenue_target" value="{{ form_values.revenue_target }}" required>
+        {% if errors.revenue_target %}<span class="field-error">{{ errors.revenue_target }}</span>{% endif %}
+      </label>
+      <label>Trần lỗ/tháng (đ)
+        <input class="money" inputmode="numeric" name="monthly_loss_cap" value="{{ form_values.monthly_loss_cap }}" required>
+        {% if errors.monthly_loss_cap %}<span class="field-error">{{ errors.monthly_loss_cap }}</span>{% endif %}
+      </label>
+      <label>Ngày bắt đầu mục tiêu
+        <input class="date-vn" inputmode="numeric" placeholder="DD/MM/YYYY" name="goal_start" value="{{ form_values.goal_start }}" required>
+        {% if errors.goal_start %}<span class="field-error">{{ errors.goal_start }}</span>{% endif %}
+      </label>
+      <label>Ngày kết thúc mục tiêu
+        <input class="date-vn" inputmode="numeric" placeholder="DD/MM/YYYY" name="goal_end" value="{{ form_values.goal_end }}" required>
+        {% if errors.goal_end %}<span class="field-error">{{ errors.goal_end }}</span>{% endif %}
+      </label>
+      <label>Voucher shop (đ)
+        <input class="money" inputmode="numeric" name="shop_voucher" value="{{ form_values.shop_voucher }}" required>
+        {% if errors.shop_voucher %}<span class="field-error">{{ errors.shop_voucher }}</span>{% endif %}
+      </label>
+      <label>Chi phí vận hành/đơn (đ)
+        <input class="money" inputmode="numeric" name="operating_cost_per_order" value="{{ form_values.operating_cost_per_order }}" required>
+        {% if errors.operating_cost_per_order %}<span class="field-error">{{ errors.operating_cost_per_order }}</span>{% endif %}
+      </label>
+      <label>Trần ads (% doanh thu)
+        <input inputmode="decimal" name="ads_cap_pct" value="{{ form_values.ads_cap_pct }}" required>
+        {% if errors.ads_cap_pct %}<span class="field-error">{{ errors.ads_cap_pct }}</span>{% endif %}
+      </label>
+      <label>Sàn lãi/đơn (đ)
+        <input class="money" inputmode="numeric" name="profit_floor_per_order" value="{{ form_values.profit_floor_per_order }}" required>
+        {% if errors.profit_floor_per_order %}<span class="field-error">{{ errors.profit_floor_per_order }}</span>{% endif %}
+      </label>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">Lưu hồ sơ</button>
+      <a class="btn btn-ghost" href="/lenamuse">Hủy sửa</a>
+    </div>
+  </form>
+</details>
+{% endblock %}

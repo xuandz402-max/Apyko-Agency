@@ -8,6 +8,7 @@ Mọi truy vấn đi qua get_conn(); code nghiệp vụ không đổi.
 """
 
 import hmac
+import json
 import logging
 import os
 import secrets
@@ -160,6 +161,7 @@ CREATE TABLE IF NOT EXISTS gmv_entries (
     revenue_vnd REAL NOT NULL DEFAULT 0,
     ad_cost REAL NOT NULL DEFAULT 0,
     action_note TEXT DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'manual',
     updated_by TEXT DEFAULT '',
     updated_at TEXT NOT NULL,
     UNIQUE (product_id, date, end_date)
@@ -177,6 +179,7 @@ CREATE TABLE IF NOT EXISTS daily_reports (
     aov REAL NOT NULL DEFAULT 0,
     conv_rate REAL NOT NULL DEFAULT 0,
     note TEXT DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'manual',
     updated_by TEXT DEFAULT '',
     updated_at TEXT NOT NULL
 );
@@ -252,6 +255,7 @@ CREATE TABLE IF NOT EXISTS pricing_items (
     operating_cost INTEGER NOT NULL DEFAULT 0,
     ads_rate REAL NOT NULL DEFAULT 0,
     tax_rate REAL NOT NULL DEFAULT 0,
+    vat_on_fees_rate REAL NOT NULL DEFAULT 0,
     created_by TEXT DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -491,6 +495,40 @@ CREATE TABLE IF NOT EXISTS import_audit_log (
     skipped_count INTEGER NOT NULL DEFAULT 0,
     detail TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pending_order_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shop TEXT NOT NULL,
+    captured_at TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'extension'
+);
+CREATE TABLE IF NOT EXISTS pending_order_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    snapshot_id INTEGER NOT NULL REFERENCES pending_order_snapshots(id)
+        ON DELETE CASCADE,
+    shop TEXT NOT NULL,
+    order_id TEXT NOT NULL,
+    sku TEXT NOT NULL DEFAULT '',
+    qty INTEGER NOT NULL DEFAULT 1,
+    color TEXT NOT NULL DEFAULT '',
+    size TEXT NOT NULL DEFAULT '',
+    variation TEXT NOT NULL DEFAULT '',
+    product_name TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS order_fee_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shop TEXT NOT NULL,
+    order_id TEXT NOT NULL,
+    payment_date TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT '',
+    payment_method TEXT NOT NULL DEFAULT '',
+    table_amount INTEGER,
+    fees_json TEXT NOT NULL DEFAULT '{}',
+    note TEXT NOT NULL DEFAULT '',
+    extracted_at TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    UNIQUE (shop, order_id)
 );
 """
 
@@ -851,6 +889,10 @@ def _migrate_pricing_operating_cost(conn) -> None:
         conn.execute(
             "ALTER TABLE pricing_items ADD COLUMN operating_cost INTEGER NOT NULL DEFAULT 0"
         )
+    if existing and "vat_on_fees_rate" not in existing:
+        conn.execute(
+            "ALTER TABLE pricing_items ADD COLUMN vat_on_fees_rate REAL NOT NULL DEFAULT 0"
+        )
 
 
 def _migrate_sidebar_grants(conn) -> None:
@@ -1128,14 +1170,41 @@ def vault_type_delete(type_id: int) -> None:
         conn.execute("DELETE FROM vault_account_types WHERE id = ?", (type_id,))
 
 
+def _migrate_gmv_source(conn) -> None:
+    """Thêm cột nguồn cho gmv_entries; dòng cũ coi là nhập tay."""
+    rows = conn.execute("PRAGMA table_info(gmv_entries)").fetchall()
+    existing = {r["name"] for r in rows}
+    if existing and "source" not in existing:
+        conn.execute(
+            "ALTER TABLE gmv_entries ADD COLUMN "
+            "source TEXT NOT NULL DEFAULT 'manual'"
+        )
+
+
+def _migrate_daily_source(conn) -> None:
+    """Thêm cột nguồn cho daily_reports của DB cũ (idempotent).
+
+    Dòng cũ coi là nhập tay ('manual') để tiện ích không ghi đè lặng lẽ.
+    """
+    rows = conn.execute("PRAGMA table_info(daily_reports)").fetchall()
+    existing = {r["name"] for r in rows}
+    if existing and "source" not in existing:
+        conn.execute(
+            "ALTER TABLE daily_reports ADD COLUMN "
+            "source TEXT NOT NULL DEFAULT 'manual'"
+        )
+
+
 def init_db() -> None:
     with get_conn() as conn:
         conn.executescript(_SCHEMA)
+        _migrate_daily_source(conn)
         _migrate_users_columns(conn)
         _migrate_order_imports_columns(conn)
         _migrate_pricing_operating_cost(conn)
         _migrate_gmv_currency_vnd(conn)
         _migrate_gmv_end_date(conn)
+        _migrate_gmv_source(conn)
         _migrate_sidebar_grants(conn)
     pricing_seed_settings()
     cskh_seed_defaults()
@@ -1404,7 +1473,9 @@ def gmv_create_product(name: str) -> int:
         cur = conn.execute(
             "INSERT INTO gmv_products (name, created_at) VALUES (?, ?)", (name, _utcnow())
         )
-        return cur.lastrowid
+        product_id = cur.lastrowid
+    _invalidate_ceo_caches()
+    return product_id
 
 
 def gmv_rename_product(product_id: int, name: str) -> dict | None:
@@ -1415,13 +1486,17 @@ def gmv_rename_product(product_id: int, name: str) -> dict | None:
         cur = conn.execute("UPDATE gmv_products SET name = ? WHERE id = ?", (name, product_id))
         if cur.rowcount == 0:
             return None
+    _invalidate_ceo_caches()
     return gmv_get_product(product_id)
 
 
 def gmv_delete_product(product_id: int) -> bool:
     with get_conn() as conn:
         cur = conn.execute("DELETE FROM gmv_products WHERE id = ?", (product_id,))
-        return cur.rowcount > 0
+        deleted = cur.rowcount > 0
+    if deleted:
+        _invalidate_ceo_caches()
+    return deleted
 
 
 def gmv_list_entries(product_id: int) -> list:
@@ -1473,7 +1548,7 @@ def _invalidate_ceo_caches() -> None:
     ceo.invalidate_caches()
 
 
-def gmv_upsert_entry(product_id: int, data: dict, updated_by: str) -> tuple:
+def gmv_upsert_entry(product_id: int, data: dict, updated_by: str, source: str = "manual") -> tuple:
     """Thêm dòng theo ngày/khoảng ngày; trùng sản phẩm + ngày đầu + ngày
     cuối thì cập nhật. Dòng khoảng (end_date có giá trị) và dòng ngày đơn
     (end_date trống) cùng ngày bắt đầu là hai dòng khác nhau, không đè
@@ -1489,7 +1564,7 @@ def gmv_upsert_entry(product_id: int, data: dict, updated_by: str) -> tuple:
         if existing is not None:
             conn.execute(
                 "UPDATE gmv_entries SET views = ?, clicks = ?, conversions = ?,"
-                " revenue_vnd = ?, ad_cost = ?, action_note = ?,"
+                " revenue_vnd = ?, ad_cost = ?, action_note = ?, source = ?,"
                 " updated_by = ?, updated_at = ? WHERE id = ?",
                 (
                     data["views"],
@@ -1498,6 +1573,7 @@ def gmv_upsert_entry(product_id: int, data: dict, updated_by: str) -> tuple:
                     data["revenue_vnd"],
                     data["ad_cost"],
                     data["action_note"],
+                    source,
                     updated_by,
                     now,
                     existing["id"],
@@ -1508,9 +1584,9 @@ def gmv_upsert_entry(product_id: int, data: dict, updated_by: str) -> tuple:
         else:
             cur = conn.execute(
                 "INSERT INTO gmv_entries (product_id, date, end_date, views, clicks,"
-                " conversions, revenue_vnd, ad_cost, action_note, updated_by,"
+                " conversions, revenue_vnd, ad_cost, action_note, source, updated_by,"
                 " updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     product_id,
                     data["date"],
@@ -1521,6 +1597,7 @@ def gmv_upsert_entry(product_id: int, data: dict, updated_by: str) -> tuple:
                     data["revenue_vnd"],
                     data["ad_cost"],
                     data["action_note"],
+                    source,
                     updated_by,
                     now,
                 ),
@@ -1532,7 +1609,9 @@ def gmv_upsert_entry(product_id: int, data: dict, updated_by: str) -> tuple:
     return dict(row), created
 
 
-def gmv_update_entry(entry_id: int, data: dict, updated_by: str) -> dict | None:
+def gmv_update_entry(
+    entry_id: int, data: dict, updated_by: str, source: str = "manual"
+) -> dict | None:
     """Sửa dòng theo id. Raise sqlite3.IntegrityError nếu đổi ngày gây trùng.
 
     Kiểm trùng tường minh theo (product_id, date, end_date): UNIQUE của
@@ -1558,7 +1637,7 @@ def gmv_update_entry(entry_id: int, data: dict, updated_by: str) -> dict | None:
         cur = conn.execute(
             "UPDATE gmv_entries SET date = ?, end_date = ?, views = ?, clicks = ?,"
             " conversions = ?, revenue_vnd = ?, ad_cost = ?, action_note = ?,"
-            " updated_by = ?, updated_at = ? WHERE id = ?",
+            " source = ?, updated_by = ?, updated_at = ? WHERE id = ?",
             (
                 data["date"],
                 data.get("end_date") or None,
@@ -1568,6 +1647,7 @@ def gmv_update_entry(entry_id: int, data: dict, updated_by: str) -> dict | None:
                 data["revenue_vnd"],
                 data["ad_cost"],
                 data["action_note"],
+                source,
                 updated_by,
                 _utcnow(),
                 entry_id,
@@ -1601,6 +1681,37 @@ def gmv_get_entry_by_product_date(product_id: int, date: str) -> dict | None:
             (product_id, date),
         ).fetchone()
     return dict(row) if row is not None else None
+
+
+# --------------------------- app_meta dùng chung ---------------------------
+# Cặp key/value nhỏ cho cấu hình module (vd hồ sơ LenaMuse dạng JSON).
+# CREATE TABLE IF NOT EXISTS ở mỗi lần chạm để DB local cũ chưa có bảng
+# vẫn chạy, không cần migration riêng và không đụng dữ liệu hiện hữu.
+
+
+def app_meta_get(key: str) -> str | None:
+    with get_conn() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS app_meta ("
+            "key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')"
+        )
+        row = conn.execute(
+            "SELECT value AS meta_value FROM app_meta WHERE key = ?", (key,)
+        ).fetchone()
+    return row["meta_value"] if row is not None else None
+
+
+def app_meta_set(key: str, value: str) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS app_meta ("
+            "key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')"
+        )
+        conn.execute(
+            "INSERT INTO app_meta (key, value) VALUES (?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
 
 
 # --------------------- kết nối tiện ích Chrome ---------------------------
@@ -1682,6 +1793,203 @@ def import_audit_log_list(limit: int = 30) -> list:
     return [dict(r) for r in rows]
 
 
+# ----------------- snapshot đơn chờ gửi + phí từng đơn -------------------
+# Dữ liệu tiện ích Chrome gửi về. Snapshot đơn chờ: mỗi shop chỉ giữ ảnh
+# chụp MỚI NHẤT (gửi lại thay ảnh cũ, đơn đã gửi đi tự biến mất khỏi
+# snapshot). Phí từng đơn: cập nhật theo (shop, mã đơn), không nhân đôi.
+# Không lưu PII người mua ở hai bảng này.
+
+
+def _ensure_extension_tables(conn) -> None:
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS pending_order_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            shop TEXT NOT NULL,
+            captured_at TEXT NOT NULL,
+            received_at TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT 'extension'
+        );
+        CREATE TABLE IF NOT EXISTS pending_order_lines (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            snapshot_id INTEGER NOT NULL
+                REFERENCES pending_order_snapshots(id) ON DELETE CASCADE,
+            shop TEXT NOT NULL,
+            order_id TEXT NOT NULL,
+            sku TEXT NOT NULL DEFAULT '',
+            qty INTEGER NOT NULL DEFAULT 1,
+            color TEXT NOT NULL DEFAULT '',
+            size TEXT NOT NULL DEFAULT '',
+            variation TEXT NOT NULL DEFAULT '',
+            product_name TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS order_fee_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            shop TEXT NOT NULL,
+            order_id TEXT NOT NULL,
+            payment_date TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT '',
+            payment_method TEXT NOT NULL DEFAULT '',
+            table_amount INTEGER,
+            fees_json TEXT NOT NULL DEFAULT '{}',
+            note TEXT NOT NULL DEFAULT '',
+            extracted_at TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+            UNIQUE (shop, order_id)
+        );
+        """
+    )
+
+
+def pending_snapshot_replace(shop: str, captured_at: str, lines: list) -> dict:
+    """Thay snapshot đơn chờ bằng ảnh chụp mới hơn; bản cũ hơn bị bỏ qua."""
+    now = _utcnow()
+    with get_conn() as conn:
+        _ensure_extension_tables(conn)
+        latest = conn.execute(
+            "SELECT * FROM pending_order_snapshots WHERE shop = ?"
+            " ORDER BY captured_at DESC, id DESC LIMIT 1",
+            (shop,),
+        ).fetchone()
+        if latest is not None and str(latest["captured_at"]) > captured_at:
+            count = conn.execute(
+                "SELECT COUNT(*) AS c, COALESCE(SUM(qty), 0) AS pairs"
+                " FROM pending_order_lines WHERE snapshot_id = ?",
+                (latest["id"],),
+            ).fetchone()
+            return {
+                "snapshot_id": latest["id"],
+                "shop": shop,
+                "captured_at": latest["captured_at"],
+                "received_at": latest["received_at"],
+                "orders": 0,
+                "lines": int(count["c"] or 0),
+                "pairs": int(count["pairs"] or 0),
+                "stale_skipped": True,
+            }
+        old = conn.execute(
+            "SELECT id FROM pending_order_snapshots WHERE shop = ?", (shop,)
+        ).fetchall()
+        for row in old:
+            conn.execute(
+                "DELETE FROM pending_order_lines WHERE snapshot_id = ?",
+                (row["id"],),
+            )
+        conn.execute(
+            "DELETE FROM pending_order_snapshots WHERE shop = ?", (shop,)
+        )
+        cur = conn.execute(
+            "INSERT INTO pending_order_snapshots"
+            " (shop, captured_at, received_at, source) VALUES (?, ?, ?, 'extension')",
+            (shop, captured_at, now),
+        )
+        snapshot_id = cur.lastrowid
+        for line in lines:
+            conn.execute(
+                "INSERT INTO pending_order_lines"
+                " (snapshot_id, shop, order_id, sku, qty, color, size,"
+                "  variation, product_name)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    snapshot_id, shop, line["order_id"], line["sku"],
+                    line["qty"], line["color"], line["size"],
+                    line["variation"], line["product_name"],
+                ),
+            )
+    return {
+        "snapshot_id": snapshot_id,
+        "shop": shop,
+        "captured_at": captured_at,
+        "received_at": now,
+        "orders": len({line["order_id"] for line in lines}),
+        "lines": len(lines),
+        "pairs": sum(line["qty"] for line in lines),
+        "stale_skipped": False,
+    }
+
+
+def pending_snapshot_latest(shop: str) -> dict | None:
+    with get_conn() as conn:
+        _ensure_extension_tables(conn)
+        snap = conn.execute(
+            "SELECT * FROM pending_order_snapshots WHERE shop = ?"
+            " ORDER BY id DESC LIMIT 1",
+            (shop,),
+        ).fetchone()
+        if snap is None:
+            return None
+        rows = conn.execute(
+            "SELECT * FROM pending_order_lines WHERE snapshot_id = ?"
+            " ORDER BY sku, color, size, order_id",
+            (snap["id"],),
+        ).fetchall()
+    return {"snapshot": dict(snap), "lines": [dict(r) for r in rows]}
+
+
+def order_fees_upsert_many(shop: str, records: list, extracted_at: str) -> tuple:
+    """Lưu/cập nhật phí theo (shop, mã đơn).
+
+    Bản lấy phí cũ hơn bản đã lưu cho cùng đơn bị bỏ qua.
+    Trả về (created, updated, stale_skipped).
+    """
+    now = _utcnow()
+    created = updated = stale_skipped = 0
+    with get_conn() as conn:
+        _ensure_extension_tables(conn)
+        for record in records:
+            existing = conn.execute(
+                "SELECT id, extracted_at FROM order_fee_records"
+                " WHERE shop = ? AND order_id = ?",
+                (shop, record["order_id"]),
+            ).fetchone()
+            if existing is not None and str(existing["extracted_at"] or "") > extracted_at:
+                stale_skipped += 1
+                continue
+            values = (
+                record["payment_date"], record["status"],
+                record["payment_method"], record["table_amount"],
+                json.dumps(record["fees"], ensure_ascii=False),
+                record["note"], extracted_at, now,
+            )
+            if existing is not None:
+                conn.execute(
+                    "UPDATE order_fee_records SET payment_date = ?, status = ?,"
+                    " payment_method = ?, table_amount = ?, fees_json = ?,"
+                    " note = ?, extracted_at = ?, updated_at = ? WHERE id = ?",
+                    (*values, existing["id"]),
+                )
+                updated += 1
+            else:
+                conn.execute(
+                    "INSERT INTO order_fee_records"
+                    " (shop, order_id, payment_date, status, payment_method,"
+                    "  table_amount, fees_json, note, extracted_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (shop, record["order_id"], *values),
+                )
+                created += 1
+    return created, updated, stale_skipped
+
+
+def order_fees_list(shop: str) -> list:
+    with get_conn() as conn:
+        _ensure_extension_tables(conn)
+        rows = conn.execute(
+            "SELECT * FROM order_fee_records WHERE shop = ?"
+            " ORDER BY payment_date DESC, order_id",
+            (shop,),
+        ).fetchall()
+    out = []
+    for row in rows:
+        record = dict(row)
+        try:
+            record["fees"] = json.loads(record.pop("fees_json") or "{}")
+        except ValueError:
+            record["fees"] = {}
+        out.append(record)
+    return out
+
+
 # --------------------------- báo cáo ngày -------------------------------
 
 
@@ -1711,8 +2019,12 @@ def daily_get(report_date: str) -> dict | None:
     return dict(row) if row is not None else None
 
 
-def daily_upsert(data: dict, updated_by: str) -> tuple:
-    """Nhập báo cáo theo ngày; ngày đã tồn tại thì cập nhật. Trả về (entry, created)."""
+def daily_upsert(data: dict, updated_by: str, source: str = "manual") -> tuple:
+    """Nhập báo cáo theo ngày; ngày đã tồn tại thì cập nhật. Trả về (entry, created).
+
+    source: 'manual' (nhập tay), 'file' (nạp Excel/CSV), 'extension'
+    (tiện ích Chrome). Quy tắc xung đột nguồn nằm ở tầng route import.
+    """
     now = _utcnow()
     values = [data.get(c, 0 if c != "note" else "") for c in DAILY_COLUMNS]
     with get_conn() as conn:
@@ -1722,17 +2034,19 @@ def daily_upsert(data: dict, updated_by: str) -> tuple:
         if existing is not None:
             conn.execute(
                 f"UPDATE daily_reports SET {', '.join(f'{c} = ?' for c in DAILY_COLUMNS)},"
-                " updated_by = ?, updated_at = ? WHERE id = ?",
-                (*values, updated_by, now, existing["id"]),
+                " source = ?, updated_by = ?, updated_at = ? WHERE id = ?",
+                (*values, source, updated_by, now, existing["id"]),
             )
             entry_id = existing["id"]
             created = False
         else:
-            cols = ", ".join(["date", *DAILY_COLUMNS, "updated_by", "updated_at"])
-            placeholders = ", ".join("?" for _ in range(len(DAILY_COLUMNS) + 3))
+            cols = ", ".join(
+                ["date", *DAILY_COLUMNS, "source", "updated_by", "updated_at"]
+            )
+            placeholders = ", ".join("?" for _ in range(len(DAILY_COLUMNS) + 4))
             cur = conn.execute(
                 f"INSERT INTO daily_reports ({cols}) VALUES ({placeholders})",
-                (data["date"], *values, updated_by, now),
+                (data["date"], *values, source, updated_by, now),
             )
             entry_id = cur.lastrowid
             created = True
@@ -1955,6 +2269,7 @@ def cl_item_update(item_id: int, d: dict) -> dict | None:
         )
         if cur.rowcount == 0:
             return None
+    _invalidate_ceo_caches()
     return cl_item_get(item_id)
 
 
@@ -2048,6 +2363,7 @@ PRICING_ITEM_COLUMNS = [
     "operating_cost",
     "ads_rate",
     "tax_rate",
+    "vat_on_fees_rate",
     "created_by",
     "created_at",
     "updated_at",
@@ -2066,6 +2382,7 @@ PRICING_SETTING_DEFAULTS = {
     "infra_fee": "3000",
     "operating_cost": "0",
     "tax_rate": "0.015",
+    "vat_on_fees_rate": "0.0",
 }
 
 
@@ -2761,17 +3078,57 @@ def orders_list_exclusions() -> set:
 
 
 def orders_insert_line(d: dict) -> bool:
-    """Ghi 1 dòng sản phẩm; trùng khóa (shop, mã đơn, line_key) -> False."""
+    """Ghi/cập nhật 1 dòng sản phẩm.
+
+    Trùng khóa (shop, mã đơn, line_key) nhưng trạng thái/tiền/phí/hoàn đã
+    đổi thì cập nhật dòng cũ (giữ import_id lần đầu để xóa đợt nhập vẫn
+    đúng ngữ nghĩa). Trả True nếu ghi mới hoặc có cập nhật.
+    """
+    return orders_upsert_line(d) in ("inserted", "updated")
+
+
+def orders_upsert_line(d: dict) -> str:
     data = {c: d.get(c) for c in ORDER_LINE_COLUMNS}
-    data["created_at"] = _utcnow()
-    cols = [*ORDER_LINE_COLUMNS, "created_at"]
-    placeholders = ", ".join("?" for _ in cols)
     with get_conn() as conn:
-        cur = conn.execute(
-            f"INSERT OR IGNORE INTO order_lines ({', '.join(cols)}) VALUES ({placeholders})",
-            [data[c] for c in cols],
+        existing = conn.execute(
+            "SELECT * FROM order_lines WHERE shop = ? AND order_id = ? AND line_key = ?",
+            (data["shop"], data["order_id"], data["line_key"]),
+        ).fetchone()
+        if existing is None:
+            data["created_at"] = _utcnow()
+            cols = [*ORDER_LINE_COLUMNS, "created_at"]
+            placeholders = ", ".join("?" for _ in cols)
+            conn.execute(
+                f"INSERT INTO order_lines ({', '.join(cols)}) VALUES ({placeholders})",
+                [data[c] for c in cols],
+            )
+            return "inserted"
+        update_cols = [
+            c for c in ORDER_LINE_COLUMNS
+            if c not in ("import_id", "shop", "order_id", "line_key")
+        ]
+        changed = any(
+            (dict(existing).get(c) or None) != (data.get(c) or None)
+            and str(dict(existing).get(c) or "") != str(data.get(c) or "")
+            for c in update_cols
         )
-        return cur.rowcount > 0
+        if not changed:
+            return "unchanged"
+        conn.execute(
+            f"UPDATE order_lines SET {', '.join(f'{c} = ?' for c in update_cols)}"
+            " WHERE id = ?",
+            [data[c] for c in update_cols] + [existing["id"]],
+        )
+        return "updated"
+
+
+def orders_get_line(shop: str, order_id: str, line_key: str) -> dict | None:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM order_lines WHERE shop = ? AND order_id = ? AND line_key = ?",
+            (shop, order_id, line_key),
+        ).fetchone()
+    return dict(row) if row is not None else None
 
 
 def orders_upsert_buyer(shop: str, order_id: str, d: dict) -> None:

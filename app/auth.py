@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -109,7 +110,7 @@ def _login_redirect(request: Request) -> RedirectResponse:
     next_url = request.url.path
     if request.query_params:
         next_url += "?" + str(request.query_params)
-    return RedirectResponse(url=f"/login?next={next_url}", status_code=303)
+    return RedirectResponse(url="/login?next=" + quote(next_url, safe=""), status_code=303)
 
 
 def _deny(status: int, detail: str):
@@ -131,7 +132,7 @@ def api_perm(perm: str):
 
     def _dep(request: Request) -> dict:
         user = api_user(request)
-        if not user.get(perm):
+        if not (user.get("is_owner") or user.get(perm)):
             _deny(403, "Tài khoản không có quyền này.")
         return user
 
@@ -156,6 +157,33 @@ def api_sidebar(sidebar_id: str):
     return _dep
 
 
+def api_module(sidebar_id: str, action: str):
+    """API sửa/xóa: phải có quyền Xem module VÀ cờ sửa/xóa tương ứng.
+
+    Chủ sở hữu luôn được phép. Thu hồi quyền Xem một module là cắt luôn
+    đường sửa/xóa dữ liệu của module đó.
+    """
+
+    def _dep(request: Request) -> dict:
+        from . import sidebar as _sidebar
+
+        user = api_user(request)
+        if user.get("is_owner"):
+            return user
+        flag = (
+            "can_add_edit_products" if action == "edit" else "can_delete_products"
+        )
+        if not (_sidebar.has_grant(user, sidebar_id) and user.get(flag)):
+            _deny(
+                403,
+                "Cần cả quyền Xem mục này và quyền "
+                + ("Thêm / sửa dữ liệu." if action == "edit" else "Xóa dữ liệu."),
+            )
+        return user
+
+    return _dep
+
+
 def api_owner(request: Request) -> dict:
     """Dependency cho API: chỉ owner (fail-closed)."""
     user = api_user(request)
@@ -172,8 +200,14 @@ ApiCanViewDaily = Depends(api_sidebar("daily"))
 ApiCanViewPricing = Depends(api_sidebar("pricing"))
 ApiCanViewGmv = Depends(api_sidebar("gmv"))
 ApiCanViewAffiliate = Depends(api_sidebar("affiliate"))
-ApiCanEditProducts = Depends(api_perm("can_add_edit_products"))
-ApiCanDeleteProducts = Depends(api_perm("can_delete_products"))
+ApiCanEditProducts = Depends(api_module("products", "edit"))
+ApiCanDeleteProducts = Depends(api_module("products", "delete"))
+ApiCanEditGmv = Depends(api_module("gmv", "edit"))
+ApiCanDeleteGmv = Depends(api_module("gmv", "delete"))
+ApiCanEditDaily = Depends(api_module("daily", "edit"))
+ApiCanDeleteDaily = Depends(api_module("daily", "delete"))
+ApiCanEditPricing = Depends(api_module("pricing", "edit"))
+ApiCanDeletePricing = Depends(api_module("pricing", "delete"))
 ApiCanViewUni = Depends(api_sidebar("uni"))
 
 
@@ -207,8 +241,29 @@ def page_guard(request: Request, perm: str | None = None):
         if request.query_params:
             next_url += "?" + str(request.query_params)
         return None, RedirectResponse(url=f"/login?next={next_url}", status_code=303)
-    if perm and not user.get(perm):
+    if perm and not (user.get("is_owner") or user.get(perm)):
         raise HTTPException(status_code=403, detail="Tài khoản không có quyền này.")
+    return user, None
+
+
+def page_guard_module(request: Request, sidebar_id: str, action: str):
+    """Cổng trang sửa/xóa: quyền Xem module + cờ sửa/xóa; owner bypass."""
+    from . import sidebar as _sidebar
+
+    user, redir = page_guard(request)
+    if redir:
+        return None, redir
+    if user.get("is_owner"):
+        return user, None
+    flag = "can_add_edit_products" if action == "edit" else "can_delete_products"
+    if not (_sidebar.has_grant(user, sidebar_id) and user.get(flag)):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Cần cả quyền Xem mục này và quyền "
+                + ("Thêm / sửa dữ liệu." if action == "edit" else "Xóa dữ liệu.")
+            ),
+        )
     return user, None
 
 

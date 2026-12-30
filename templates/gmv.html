@@ -6,7 +6,7 @@
 {% block content %}
 <div class="page-head">
   <h1>📣 GMV Max Shopee</h1>
-  <p class="muted">Theo dõi chỉ số quảng cáo theo ngày, từng sản phẩm — như file Google Sheet.
+  <p class="muted">Theo dõi chỉ số quảng cáo theo ngày, từng sản phẩm/camp. Doanh thu ở đây là <strong>GMV ghi nhận cho quảng cáo</strong>, không phải doanh thu toàn shop và không cộng thêm vào Báo cáo ngày.
     Bảng <strong>tự động đồng bộ mỗi 10 giây</strong>, không cần F5.</p>
 </div>
 
@@ -77,8 +77,7 @@
   <div class="card-head">
     <h2>🔌 Kết nối tiện ích Chrome</h2>
   </div>
-  <p class="muted">Dán mã này vào tiện ích APYKO trên Chrome <strong>một lần</strong> — từ đó bấm nút
-    trong tiện ích là số liệu GMV Max tự gửi về trang này, khỏi xuất file nạp tay.</p>
+  <p class="muted">Dán mã này vào tiện ích APYKO trên Chrome <strong>một lần</strong> — đây là mã dùng chung cho GMV Max, đơn chờ gửi, phí từng đơn và Báo cáo ngày. App Apyko phải đang mở trên cùng máy; chỉ khi bạn bấm gửi trong tiện ích số mới về app.</p>
   <div class="form form-inline">
     <label class="grow">Mã kết nối
       <input type="password" id="extensionToken" class="input" value="{{ extension_token }}" readonly autocomplete="off">
@@ -175,7 +174,7 @@
     <label>Lượt xem
       <input type="number" id="fViews" class="input" min="0" step="1" value="0">
     </label>
-    <label>Click
+    <label>Lượt click
       <input type="number" id="fClicks" class="input" min="0" step="1" value="0">
     </label>
     <label>Chuyển đổi
@@ -187,7 +186,7 @@
     <label>Chi phí QC (VNĐ)
       <input type="text" inputmode="numeric" id="fCost" class="input money" value="0">
     </label>
-    <label class="grow">Action / Quyết định
+    <label class="grow">Quyết định / ghi chú
       <input type="text" id="fNote" class="input" placeholder="VD: tăng ngân sách 20%">
     </label>
     <div class="form-actions">
@@ -200,16 +199,16 @@
 
   <div class="table-wrap"><table class="table table-compact" id="gmvTable">
     <thead><tr>
-      <th>Ngày</th><th>Lượt xem</th><th>Click</th><th>CTR%</th><th>Chuyển đổi</th><th>CR%</th>
+      <th>Ngày</th><th>Lượt xem</th><th>Lượt click</th><th>CTR% (click/xem)</th><th>Chuyển đổi</th><th>CR% (đơn/click)</th>
       <th>Doanh thu (VNĐ)</th><th>Chi phí QC (VNĐ)</th><th>CIR%</th>
-      <th>CPC (VNĐ)</th><th>AOV (VNĐ)</th><th>ROAS</th><th>Người nhập</th><th>Action / Quyết định</th>
+      <th>CPC (chi/click)</th><th>AOV (GMV/đơn)</th><th>ROAS (GMV/chi)</th><th>Người nhập</th><th>Quyết định / ghi chú</th>
       {% if can_edit or can_delete %}<th></th>{% endif %}
     </tr></thead>
     <tbody id="gmvBody">
       <tr><td colspan="15" class="muted">Đang tải dữ liệu…</td></tr>
     </tbody>
   </table></div>
-  <p class="sync-note">Tự động đồng bộ mỗi 10 giây (polling). Cột tính toán do máy chủ tự tính — chia cho 0 hiển thị "—".</p>
+  <p class="sync-note">Bảng tự tải lại số mới mỗi 10 giây. Cột tính toán do máy chủ tự tính — chia cho 0 hiển thị "—".</p>
   {% else %}
   <p class="muted">Chưa có sản phẩm nào.{% if can_edit %} Bấm "＋ Thêm sản phẩm" để bắt đầu.{% endif %}</p>
   {% endif %}

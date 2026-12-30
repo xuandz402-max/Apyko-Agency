@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from urllib.parse import quote
 
@@ -33,8 +33,10 @@ from . import (
     ceo,
     checklist,
     config,
+    extension_import,
     gmv_charts,
     importer,
+    lenamuse,
     lessons,
     orders,
     periods,
@@ -47,7 +49,13 @@ from . import (
 )
 from . import database as db
 from .auth import (
+    ApiCanDeleteDaily,
+    ApiCanDeleteGmv,
+    ApiCanDeletePricing,
     ApiCanDeleteProducts,
+    ApiCanEditDaily,
+    ApiCanEditGmv,
+    ApiCanEditPricing,
     ApiCanEditProducts,
     ApiCanViewDaily,
     ApiCanViewGmv,
@@ -68,6 +76,22 @@ _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 templates = Jinja2Templates(directory=os.path.join(_PROJECT_DIR, "templates"))
 
 router = APIRouter()
+
+_LOGIN_FAILURES: dict[str, list[float]] = {}
+_LOGIN_WINDOW_SECONDS = 600
+_LOGIN_MAX_FAILURES = 8
+
+
+def _audit(user: dict | None, action: str, detail: str = "") -> None:
+    """Ghi nhật ký thao tác nhạy cảm; tuyệt đối không ghi mật khẩu/mã bí mật."""
+    actor = ""
+    if user:
+        actor = (user.get("display_name") or user.get("username") or "").strip()
+    safe_detail = " ".join(str(detail or "").split())[:500]
+    try:
+        db.import_audit_log_add(actor or "hệ thống", action, 0, 0, 0, safe_detail)
+    except Exception:
+        log.exception("Không ghi được nhật ký thao tác %s", action)
 
 _EXPORT_FIELDS = [
     "name",
@@ -162,9 +186,47 @@ _DEMO_PRODUCTS = [
 
 
 def _safe_next(value: str | None) -> str:
-    if value and value.startswith("/") and not value.startswith("//"):
+    if (
+        value
+        and value.startswith("/")
+        and not value.startswith("//")
+        and "\\" not in value
+        and not any(ord(ch) < 32 for ch in value)
+    ):
         return value
     return "/"
+
+
+_SAFE_MSG_EXACT = {
+    "Đã xác nhận loại trừ đơn này khỏi hàng chờ đối soát.",
+    "Đã xoá đợt nhập.", "Đã xóa đợt nhập.",
+    "Đã thêm tài khoản vào kho.", "Đã lưu thay đổi.",
+    "Đã xóa tài khoản khỏi kho.", "Đã thêm loại tài khoản.",
+    "Đã đổi tên loại tài khoản.", "Đã xóa loại tài khoản.",
+    "Đã thêm nhân sự.", "Đã xóa nhân sự.", "Đã thêm loại công việc.",
+    "Đã đổi tên loại công việc.", "Đã xóa loại công việc.",
+    "Đã thêm mẫu mới.", "Đã xóa mẫu.", "Đã thêm link affiliate.",
+    "Đã xóa link affiliate.", "Đã lưu hồ sơ LenaMuse.",
+}
+_SAFE_MSG_PREFIXES = (
+    "Đã tạo bản sao lưu ", "Đã xoá bản sao lưu ", "Đã xóa bản sao lưu ",
+    "Đã khôi phục dữ liệu từ bản ", "Đã cập nhật việc ",
+)
+
+
+def _safe_banner(value, kind: str):
+    """Banner từ query chỉ hiện thông báo app tự tạo; chặn link chế thông báo giả."""
+    text = " ".join(str(value or "").split())[:300]
+    if not text:
+        return None
+    if kind == "msg":
+        if text in _SAFE_MSG_EXACT or text.startswith(_SAFE_MSG_PREFIXES):
+            return text
+        return None
+    # Lỗi validate có nhiều câu hợp lệ; chỉ chặn URL/mã điều khiển/câu quá dài.
+    if "http://" in text.lower() or "https://" in text.lower() or "javascript:" in text.lower():
+        return "Có lỗi xảy ra. Hãy kiểm tra lại dữ liệu rồi thử lại."
+    return text
 
 
 def _ctx(request: Request, user: dict, **kw) -> dict:
@@ -184,6 +246,10 @@ def _ctx(request: Request, user: dict, **kw) -> dict:
     # Sidebar render từ registry (app/sidebar.py) — template chỉ lặp nav_items.
     base["nav_items"] = sidebar.build_nav(user, base["unread_notifications"])
     base["sidebar_registry"] = sidebar.SIDEBAR_ITEMS
+    if "msg" in kw:
+        kw["msg"] = _safe_banner(kw.get("msg"), "msg")
+    if "err" in kw:
+        kw["err"] = _safe_banner(kw.get("err"), "err")
     base.update(kw)
     return base
 
@@ -274,9 +340,19 @@ async def page_login_submit(request: Request):
     username = (form.get("username") or "").strip()
     pw = form.get("password") or ""
     next_url = _safe_next(form.get("next"))
+    client_host = request.client.host if request.client else "unknown"
+    login_key = f"{client_host}:{username.casefold()}"
+    now_ts = time.time()
+    recent_failures = [
+        ts for ts in _LOGIN_FAILURES.get(login_key, [])
+        if now_ts - ts < _LOGIN_WINDOW_SECONDS
+    ]
+    _LOGIN_FAILURES[login_key] = recent_failures
     user = db.get_user_by_username(username)
     error = None
-    if user is None or not user.get("password_hash"):
+    if len(recent_failures) >= _LOGIN_MAX_FAILURES:
+        error = "Đăng nhập sai quá nhiều lần. Hãy chờ 10 phút rồi thử lại."
+    elif user is None or not user.get("password_hash"):
         error = "Sai tên đăng nhập hoặc mật khẩu."
     elif user.get("must_activate"):
         error = "Tài khoản chưa kích hoạt — hãy vào trang Kích hoạt để đặt mật khẩu."
@@ -285,11 +361,15 @@ async def page_login_submit(request: Request):
     elif not auth.verify_password(pw, user["password_hash"]):
         error = "Sai tên đăng nhập hoặc mật khẩu."
     if error:
+        if "quá nhiều lần" not in error:
+            recent_failures.append(now_ts)
+            _LOGIN_FAILURES[login_key] = recent_failures
         return templates.TemplateResponse(
             "login.html",
             _ctx(request, None, error=error, username=username, next=next_url),
             status_code=422,
         )
+    _LOGIN_FAILURES.pop(login_key, None)
     resp = RedirectResponse(url=next_url, status_code=303)
     auth.set_session_cookie(resp, auth.create_login_session(user["id"]))
     return resp
@@ -350,20 +430,6 @@ def page_logout(request: Request):
 # ------------------------------ dashboard ---------------------------------
 
 
-def _dashboard_data() -> dict:
-    items = db.list_products()
-    return {
-        "total": len(items),
-        "profitable": sum(1 for a in items if a["calc"]["profit"] > 0),
-        "total_profit": round(sum(a["calc"]["profit"] for a in items)),
-        "top": sorted(
-            (a for a in items if a["score"]["score"] is not None),
-            key=lambda a: a["score"]["score"],
-            reverse=True,
-        )[:8],
-    }
-
-
 @router.get("/")
 def page_home(request: Request):
     """Trang chủ: không còn Dashboard riêng — chuyển thẳng tới trang đầu
@@ -374,12 +440,16 @@ def page_home(request: Request):
     if _ceo_can_view(user):
         target = "/ceo"
     else:
-        target = "/checklist"
+        target = None
         for item in sidebar.build_nav(user, 0):
             if item["active"] not in ("checklist_board", "kpi", "checklist_admin",
                                       "backup"):
                 target = item["route"]
                 break
+        if target is None:
+            return templates.TemplateResponse(
+                "no_access.html", _ctx(request, user), status_code=403
+            )
     return RedirectResponse(url=target, status_code=303)
 
 
@@ -447,8 +517,97 @@ def page_ceo(
             rng=rng,
             range_cards=range_cards,
             now_text=now_text,
+            lenamuse_summary=lenamuse.summary(real_today),
+            grants={it["id"]: sidebar.has_grant(user, it["id"]) for it in sidebar.SIDEBAR_ITEMS},
         ),
     )
+
+
+# ------------------------------ LenaMuse -----------------------------------
+# Hệ vận hành shop LenaMuse: mục tiêu/biên lãi nhạy cảm nên quyền xem+sửa
+# như Dashboard CEO (owner/Leader/Quản trị), không qua grant sidebar.
+
+
+def _lenamuse_form_values(settings: dict) -> dict:
+    ads_cap = settings["ads_cap_pct"]
+    return {
+        "shop_name": settings["shop_name"],
+        "platform": settings["platform"],
+        "focus_skus": ", ".join(settings["focus_skus"]),
+        "clearance_skus": ", ".join(settings["clearance_skus"]),
+        "revenue_target": settings["revenue_target"],
+        "goal_start": lenamuse.date_vn(settings["goal_start"]),
+        "goal_end": lenamuse.date_vn(settings["goal_end"]),
+        "monthly_loss_cap": settings["monthly_loss_cap"],
+        "shop_voucher": settings["shop_voucher"],
+        "operating_cost_per_order": settings["operating_cost_per_order"],
+        "ads_cap_pct": (
+            str(int(ads_cap)) if float(ads_cap).is_integer()
+            else str(ads_cap).replace(".", ",")
+        ),
+        "profit_floor_per_order": settings["profit_floor_per_order"],
+    }
+
+
+def _lenamuse_render(request, user, errors=None, form_values=None,
+                     msg=None, status_code=200):
+    data = lenamuse.overview(checklist.today_str())
+    if form_values is None:
+        form_values = _lenamuse_form_values(data["settings"])
+    return templates.TemplateResponse(
+        "lenamuse.html",
+        _ctx(
+            request,
+            user,
+            lm=data,
+            form_values=form_values,
+            errors=errors or {},
+            msg=msg,
+            grants={it["id"]: sidebar.has_grant(user, it["id"]) for it in sidebar.SIDEBAR_ITEMS},
+        ),
+        status_code=status_code,
+    )
+
+
+@router.get("/lenamuse", response_class=HTMLResponse)
+def page_lenamuse(request: Request, msg: str | None = None):
+    user, redir = auth.page_guard(request)
+    if redir:
+        return redir
+    if not lenamuse.can_view(user):
+        raise HTTPException(
+            status_code=403, detail="Chỉ chủ sở hữu / Leader / Quản trị được xem."
+        )
+    message = "Đã lưu hồ sơ LenaMuse." if msg == "saved" else None
+    return _lenamuse_render(request, user, msg=message)
+
+
+@router.post("/lenamuse", response_class=HTMLResponse)
+async def page_lenamuse_save(request: Request):
+    user, redir = auth.page_guard(request)
+    if redir:
+        return redir
+    if not lenamuse.can_view(user):
+        raise HTTPException(
+            status_code=403, detail="Chỉ chủ sở hữu / Leader / Quản trị được sửa."
+        )
+    form = await request.form()
+    submitted = {key: form.get(key, "") for key in _lenamuse_form_values(
+        lenamuse.DEFAULT_SETTINGS
+    )}
+    clean, errors = lenamuse.validate_settings(submitted)
+    if errors:
+        # date-vn.js đổi ngày thành ISO trước khi gửi; hiện lại DD/MM/YYYY
+        # để ô ngày không bị mặt nạ gõ tay làm hỏng khi sửa lỗi.
+        for field in ("goal_start", "goal_end"):
+            if clean.get(field):
+                submitted[field] = lenamuse.date_vn(clean[field])
+        return _lenamuse_render(
+            request, user, errors=errors, form_values=submitted, status_code=422
+        )
+    lenamuse.save_settings(clean)
+    _audit(user, "lenamuse_settings_update", clean.get("shop_name", ""))
+    return RedirectResponse(url="/lenamuse?msg=saved", status_code=303)
 
 
 # ------------------------------ products ----------------------------------
@@ -493,7 +652,7 @@ def page_products(
 
 @router.get("/products/new", response_class=HTMLResponse)
 def page_product_new(request: Request):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "products", "edit")
     if redir:
         return redir
     return templates.TemplateResponse(
@@ -504,7 +663,7 @@ def page_product_new(request: Request):
 
 @router.post("/products")
 async def page_product_create(request: Request):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "products", "edit")
     if redir:
         return redir
     form = await request.form()
@@ -542,7 +701,7 @@ def page_product_detail(product_id: int, request: Request):
 
 @router.get("/products/{product_id}/edit", response_class=HTMLResponse)
 def page_product_edit(product_id: int, request: Request):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "products", "edit")
     if redir:
         return redir
     p = db.get_product(product_id)
@@ -556,7 +715,7 @@ def page_product_edit(product_id: int, request: Request):
 
 @router.post("/products/{product_id}/edit")
 async def page_product_update(product_id: int, request: Request):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "products", "edit")
     if redir:
         return redir
     if db.get_product(product_id) is None:
@@ -578,7 +737,7 @@ async def page_product_update(product_id: int, request: Request):
 
 @router.post("/products/{product_id}/delete")
 async def page_product_delete(product_id: int, request: Request):
-    user, redir = auth.page_guard(request, "can_delete_products")
+    user, redir = auth.page_guard_module(request, "products", "delete")
     if redir:
         return redir
     db.delete_product(product_id)
@@ -953,11 +1112,26 @@ def _orders_preview_analysis(shop: str, items: list) -> dict:
     + bảng chênh lệch đối soát theo đơn (U3) — chạy trên dữ liệu tạm,
     CHƯA ghi gì vào DB."""
     ok_items = [it for it in items if it["status"] == "ok"]
-    new_lines = dup_lines = 0
+    new_lines = dup_lines = updated_lines = 0
     for it in ok_items:
-        it["exists"] = db.orders_line_exists(shop, it["data"]["order_id"], it["data"]["line_key"])
-        if it["exists"]:
-            dup_lines += 1
+        existing_line = db.orders_get_line(
+            shop, it["data"]["order_id"], it["data"]["line_key"]
+        )
+        it["exists"] = existing_line is not None
+        it["will_update"] = False
+        if existing_line is not None:
+            compare_cols = [
+                c for c in db.ORDER_LINE_COLUMNS
+                if c not in ("import_id", "shop", "order_id", "line_key")
+            ]
+            it["will_update"] = any(
+                str(existing_line.get(c) or "") != str(it["data"].get(c) or "")
+                for c in compare_cols
+            )
+            if it["will_update"]:
+                updated_lines += 1
+            else:
+                dup_lines += 1
         else:
             new_lines += 1
     file_order_ids = {it["data"]["order_id"] for it in ok_items}
@@ -1047,6 +1221,7 @@ def _orders_preview_analysis(shop: str, items: list) -> dict:
         "unique_orders": len(file_order_ids),
         "new_lines": new_lines,
         "dup_lines": dup_lines,
+        "updated_lines": updated_lines,
         "existing_orders": len(file_order_ids & existing_ids),
         "new_orders": len(file_order_ids - existing_ids),
         "flagged": flagged,
@@ -1157,6 +1332,7 @@ async def page_orders_import_confirm(
         }
     )
     n_inserted = 0
+    n_updated = 0
     touched_orders: set[str] = set()
     for it in items:
         if it["status"] == "quarantine":
@@ -1171,8 +1347,12 @@ async def page_orders_import_confirm(
             )
             continue
         d = {**it["data"], "shop": shop, "import_id": batch_id}
-        if db.orders_insert_line(d):
+        result = db.orders_upsert_line(d)
+        if result == "inserted":
             n_inserted += 1
+        elif result == "updated":
+            n_updated += 1
+        if result in ("inserted", "updated"):
             touched_orders.add(d["order_id"])
             if it.get("buyer"):
                 db.orders_upsert_buyer(shop, d["order_id"], it["buyer"])
@@ -1188,7 +1368,8 @@ async def page_orders_import_confirm(
         user["username"],
         "import",
         f"File {stash['filename']} (shop: {shop}): {n_inserted} dòng mới, "
-        f"{analysis['dup_lines']} dòng trùng, {analysis['quarantine_rows']} dòng cách ly.",
+        f"{n_updated} dòng cập nhật, {analysis['dup_lines']} dòng không đổi, "
+        f"{analysis['quarantine_rows']} dòng cách ly.",
     )
     return templates.TemplateResponse(
         "orders_result.html",
@@ -1198,6 +1379,7 @@ async def page_orders_import_confirm(
             filename=stash["filename"],
             shop=shop,
             n_inserted=n_inserted,
+            n_updated=n_updated,
             n_dup=analysis["dup_lines"],
             n_quarantine=analysis["quarantine_rows"],
             n_flagged=len(analysis["flagged"]),
@@ -1427,8 +1609,8 @@ _PERM_FIELDS = [
     ("can_import_orders", "Nhập file đơn hàng Shopee"),
     ("can_export_orders", "Xuất dữ liệu đơn hàng"),
     ("can_view_buyer_pii", "Xem thông tin người mua (đơn hàng)"),
-    ("can_add_edit_products", "Thêm / sửa dữ liệu"),
-    ("can_delete_products", "Xóa dữ liệu"),
+    ("can_add_edit_products", "Thêm / sửa dữ liệu (chỉ module được cấp Xem)"),
+    ("can_delete_products", "Xóa dữ liệu (chỉ module được cấp Xem)"),
     ("can_checklist_leader", "Leader checklist"),
     ("can_checklist_admin", "Quản trị checklist"),
 ]
@@ -1527,6 +1709,32 @@ def _build_handover_text(
     return "\n".join(lines)
 
 
+_FLASH_COOKIE = "apyko_flash_code"
+_FLASH_CODES: dict[str, tuple[str, str, float]] = {}
+_FLASH_LOCK = threading.Lock()
+
+
+def _redirect_with_activation_code(username: str, code: str):
+    """Mã kích hoạt chỉ hiện một lần qua flash cookie, không nằm trên URL."""
+    token = secrets.token_urlsafe(32)
+    now = time.time()
+    with _FLASH_LOCK:
+        expired = [k for k, v in _FLASH_CODES.items() if v[2] <= now]
+        for key in expired:
+            _FLASH_CODES.pop(key, None)
+        _FLASH_CODES[token] = (username, code, now + 600)
+    resp = RedirectResponse(url="/accounts?tab=dang-nhap", status_code=303)
+    resp.set_cookie(
+        _FLASH_COOKIE,
+        token,
+        max_age=600,
+        httponly=True,
+        samesite="lax",
+        path="/accounts",
+    )
+    return resp
+
+
 def _accounts_base_ctx(user: dict, tab: str) -> dict:
     """Context mặc định của trang /accounts cho mọi tab (đủ biến cho template)."""
     is_owner = bool(user.get("is_owner"))
@@ -1572,8 +1780,6 @@ def page_accounts(
     q: str | None = None,
     assignee: str | None = None,
     edit: int | None = None,
-    new_code: str | None = None,
-    new_user: str | None = None,
     err: str | None = None,
     msg: str | None = None,
 ):
@@ -1583,7 +1789,7 @@ def page_accounts(
     if tab not in _VAULT_TABS:
         tab = "dang-nhap"
     ctx = _accounts_base_ctx(user, tab)
-    ctx.update(q=q or "", err=err, msg=msg, new_code=new_code or "", new_user=new_user or "")
+    ctx.update(q=q or "", err=err, msg=msg, new_code="", new_user="")
     is_owner = bool(user.get("is_owner"))
     if tab == "dang-nhap":
         if not is_owner:
@@ -1598,7 +1804,12 @@ def page_accounts(
             )
         ctx["users"] = users_list
         ctx["user_grants"] = grants_map
-        return templates.TemplateResponse("accounts.html", _ctx(request, user, **ctx))
+        flash = _FLASH_CODES.pop(request.cookies.get(_FLASH_COOKIE) or "", None)
+        if flash and flash[2] > time.time():
+            ctx["new_user"], ctx["new_code"] = flash[0], flash[1]
+        resp = templates.TemplateResponse("accounts.html", _ctx(request, user, **ctx))
+        resp.delete_cookie(_FLASH_COOKIE)
+        return resp
     if not (is_owner or sidebar.has_grant(user, "accounts")):
         raise HTTPException(status_code=403, detail="Tài khoản không có quyền này.")
     if tab in ("shop", "noi-bo"):
@@ -1606,6 +1817,8 @@ def page_accounts(
         items = db.vault_list(category, q)
         for it in items:
             it["has_password"] = bool((it.get("password") or "").strip())
+            acct = str(it.get("account_number") or "")
+            it["account_number_masked"] = ("••••" + acct[-4:]) if len(acct) > 4 else "••••"
             if ctx["can_see_pw"]:
                 it["copy_text"] = (
                     _vault_shop_copy_text(it)
@@ -1620,8 +1833,12 @@ def page_accounts(
         ctx["items"] = items
         if edit:
             item = db.vault_get(edit)
-            if item is not None and item["category"] == category:
-                ctx["edit_item"] = item
+            if item is None or item["category"] != category:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Không tìm thấy tài khoản cần sửa. Hãy quay lại danh sách và chọn lại.",
+                )
+            ctx["edit_item"] = item
     else:  # ban-giao
         names = db.vault_assignees()
         ctx["assignees"] = names
@@ -1655,7 +1872,29 @@ async def page_accounts_create(request: Request):
         error = "Tên đăng nhập đã tồn tại."
     if error:
         ctx = _accounts_base_ctx(user, "dang-nhap")
-        ctx.update(users=db.list_users(), error=error)
+        users_list = db.list_users()
+        grants_map = db.sidebar_grants_map()
+        for u in users_list:
+            u["sidebar_labels"] = ", ".join(
+                it["label"]
+                for it in sidebar.SIDEBAR_ITEMS
+                if it["id"] in grants_map.get(u["id"], set())
+            )
+        ctx.update(
+            users=users_list,
+            user_grants=grants_map,
+            error=error,
+            form_username=username,
+            form_display_name=display,
+            form_sidebar_ids={
+                it["id"]
+                for it in sidebar.SIDEBAR_ITEMS
+                if form.get("sidebar_" + it["id"])
+            },
+            form_perm_fields={
+                field for field, _label in _PERM_FIELDS if form.get(field)
+            },
+        )
         return templates.TemplateResponse(
             "accounts.html",
             _ctx(request, user, **ctx),
@@ -1679,7 +1918,8 @@ async def page_accounts_create(request: Request):
         uid,
         [it["id"] for it in sidebar.SIDEBAR_ITEMS if form.get("sidebar_" + it["id"])],
     )
-    return RedirectResponse(url=f"/accounts?new_user={username}&new_code={code}", status_code=303)
+    _audit(user, "user_create", username)
+    return _redirect_with_activation_code(username, code)
 
 
 @router.post("/accounts/{user_id}/reset-code")
@@ -1702,9 +1942,8 @@ async def page_accounts_reset_code(user_id: int, request: Request):
         },
     )
     db.revoke_user_sessions(user_id)
-    return RedirectResponse(
-        url=f"/accounts?new_user={target['username']}&new_code={code}", status_code=303
-    )
+    _audit(user, "user_reset_code", target["username"])
+    return _redirect_with_activation_code(target["username"], code)
 
 
 @router.post("/accounts/{user_id}/toggle-lock")
@@ -1804,7 +2043,7 @@ def _vault_payload(form, category: str) -> dict:
 
 @router.post("/accounts/vault/create")
 async def page_vault_create(request: Request):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "accounts", "edit")
     if redir:
         return redir
     form = await request.form()
@@ -1813,12 +2052,18 @@ async def page_vault_create(request: Request):
         category = "shop"
     tab = _vault_tab_of(category)
     data = _vault_payload(form, category)
+    if data["url"] and not data["url"].lower().startswith(("http://", "https://")):
+        return RedirectResponse(
+            url=f"/accounts?tab={tab}&err=" + quote("Link phải bắt đầu bằng http:// hoặc https://."),
+            status_code=303,
+        )
     if not data["label"]:
         return RedirectResponse(
             url=f"/accounts?tab={tab}&err=" + quote("Thiếu tên / nhãn tài khoản."),
             status_code=303,
         )
     db.vault_create(data, _vault_actor(user))
+    _audit(user, "vault_create", f"{category}: {data['label']}")
     return RedirectResponse(
         url=f"/accounts?tab={tab}&msg=" + quote("Đã thêm tài khoản vào kho."),
         status_code=303,
@@ -1827,7 +2072,7 @@ async def page_vault_create(request: Request):
 
 @router.post("/accounts/vault/{item_id}/update")
 async def page_vault_update(request: Request, item_id: int):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "accounts", "edit")
     if redir:
         return redir
     item = db.vault_get(item_id)
@@ -1836,6 +2081,12 @@ async def page_vault_update(request: Request, item_id: int):
     form = await request.form()
     data = _vault_payload(form, item["category"])
     tab = _vault_tab_of(item["category"])
+    if data["url"] and not data["url"].lower().startswith(("http://", "https://")):
+        return RedirectResponse(
+            url=f"/accounts?tab={tab}&edit={item_id}&err="
+            + quote("Link phải bắt đầu bằng http:// hoặc https://."),
+            status_code=303,
+        )
     if not data["label"]:
         return RedirectResponse(
             url=f"/accounts?tab={tab}&edit={item_id}&err="
@@ -1843,6 +2094,7 @@ async def page_vault_update(request: Request, item_id: int):
             status_code=303,
         )
     db.vault_update(item_id, data, _vault_actor(user))
+    _audit(user, "vault_update", f"{item['category']}: {data['label']}")
     return RedirectResponse(
         url=f"/accounts?tab={tab}&msg=" + quote("Đã lưu thay đổi."), status_code=303
     )
@@ -1850,7 +2102,7 @@ async def page_vault_update(request: Request, item_id: int):
 
 @router.post("/accounts/vault/{item_id}/delete")
 def page_vault_delete(request: Request, item_id: int):
-    user, redir = auth.page_guard(request, "can_delete_products")
+    user, redir = auth.page_guard_module(request, "accounts", "delete")
     if redir:
         return redir
     item = db.vault_get(item_id)
@@ -1858,6 +2110,7 @@ def page_vault_delete(request: Request, item_id: int):
         raise HTTPException(status_code=404)
     tab = _vault_tab_of(item["category"])
     db.vault_delete(item_id)
+    _audit(user, "vault_delete", f"{item['category']}: {item.get('label', '')}")
     return RedirectResponse(
         url=f"/accounts?tab={tab}&msg=" + quote("Đã xóa tài khoản khỏi kho."),
         status_code=303,
@@ -1875,7 +2128,7 @@ def _vault_type_redirect(err=None, msg=None):
 
 @router.post("/accounts/loai-tai-khoan/them")
 async def page_vault_type_create(request: Request):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "accounts", "edit")
     if redir:
         return redir
     form = await request.form()
@@ -1888,7 +2141,7 @@ async def page_vault_type_create(request: Request):
 
 @router.post("/accounts/loai-tai-khoan/{type_id}/doi-ten")
 async def page_vault_type_rename(type_id: int, request: Request):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "accounts", "edit")
     if redir:
         return redir
     form = await request.form()
@@ -1901,7 +2154,7 @@ async def page_vault_type_rename(type_id: int, request: Request):
 
 @router.post("/accounts/loai-tai-khoan/{type_id}/xoa")
 def page_vault_type_delete(type_id: int, request: Request):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "accounts", "edit")
     if redir:
         return redir
     try:
@@ -2054,15 +2307,23 @@ def api_analysis(user: dict = ApiCanViewProducts):
 
 
 @router.post("/api/demo/seed")
-def api_seed_demo(user: dict = ApiCanEditProducts):
+def api_seed_demo(user: dict = ApiOwner):
+    existing = {p.get("sku") for p in db.list_products() if p.get("is_demo")}
+    created = 0
     for demo in _DEMO_PRODUCTS:
+        if demo["sku"] in existing:
+            continue
         db.create_product(demo)
-    return {"created": len(_DEMO_PRODUCTS)}
+        created += 1
+    _audit(user, "demo_seed", f"created={created}")
+    return {"created": created, "existing": len(existing)}
 
 
 @router.delete("/api/demo")
-def api_clear_demo(user: dict = ApiCanDeleteProducts):
-    return {"deleted": db.clear_demo()}
+def api_clear_demo(user: dict = ApiOwner):
+    deleted = db.clear_demo()
+    _audit(user, "demo_clear", f"deleted={deleted}")
+    return {"deleted": deleted}
 
 
 @router.get("/api/uni")
@@ -2261,7 +2522,7 @@ def api_gmv_list_products(user: dict = ApiCanViewGmv):
 
 
 @router.post("/api/gmv/products", status_code=201)
-async def api_gmv_create_product(request: Request, user: dict = ApiCanEditProducts):
+async def api_gmv_create_product(request: Request, user: dict = ApiCanEditGmv):
     body, err = await _gmv_json_body(request)
     if err:
         return err
@@ -2277,7 +2538,7 @@ async def api_gmv_create_product(request: Request, user: dict = ApiCanEditProduc
 
 @router.patch("/api/gmv/products/{product_id}")
 async def api_gmv_rename_product(
-    product_id: int, request: Request, user: dict = ApiCanEditProducts
+    product_id: int, request: Request, user: dict = ApiCanEditGmv
 ):
     body, err = await _gmv_json_body(request)
     if err:
@@ -2295,7 +2556,7 @@ async def api_gmv_rename_product(
 
 
 @router.delete("/api/gmv/products/{product_id}", status_code=204)
-def api_gmv_delete_product(product_id: int, user: dict = ApiCanDeleteProducts):
+def api_gmv_delete_product(product_id: int, user: dict = ApiCanDeleteGmv):
     if not db.gmv_delete_product(product_id):
         return JSONResponse({"detail": "Không tìm thấy sản phẩm"}, status_code=404)
     return Response(status_code=204)
@@ -2314,7 +2575,7 @@ def api_gmv_list_entries(product_id: int, user: dict = ApiCanViewGmv):
 
 
 @router.post("/api/gmv/products/{product_id}/entries")
-async def api_gmv_upsert_entry(product_id: int, request: Request, user: dict = ApiCanEditProducts):
+async def api_gmv_upsert_entry(product_id: int, request: Request, user: dict = ApiCanEditGmv):
     if db.gmv_get_product(product_id) is None:
         return JSONResponse({"detail": "Không tìm thấy sản phẩm"}, status_code=404)
     body, err = await _gmv_json_body(request)
@@ -2328,7 +2589,7 @@ async def api_gmv_upsert_entry(product_id: int, request: Request, user: dict = A
 
 
 @router.put("/api/gmv/entries/{entry_id}")
-async def api_gmv_update_entry(entry_id: int, request: Request, user: dict = ApiCanEditProducts):
+async def api_gmv_update_entry(entry_id: int, request: Request, user: dict = ApiCanEditGmv):
     if db.gmv_get_entry(entry_id) is None:
         return JSONResponse({"detail": "Không tìm thấy dòng dữ liệu"}, status_code=404)
     body, err = await _gmv_json_body(request)
@@ -2345,7 +2606,7 @@ async def api_gmv_update_entry(entry_id: int, request: Request, user: dict = Api
 
 
 @router.delete("/api/gmv/entries/{entry_id}", status_code=204)
-def api_gmv_delete_entry(entry_id: int, user: dict = ApiCanDeleteProducts):
+def api_gmv_delete_entry(entry_id: int, user: dict = ApiCanDeleteGmv):
     if not db.gmv_delete_entry(entry_id):
         return JSONResponse({"detail": "Không tìm thấy dòng dữ liệu"}, status_code=404)
     return Response(status_code=204)
@@ -2354,7 +2615,9 @@ def api_gmv_delete_entry(entry_id: int, user: dict = ApiCanDeleteProducts):
 @router.post("/api/gmv/extension-token/regenerate")
 def api_gmv_extension_token_regenerate(user: dict = ApiOwner):
     """Chủ shop tạo mã kết nối tiện ích mới — mã cũ hết hiệu lực ngay."""
-    return {"token": db.extension_token_regenerate()}
+    token = db.extension_token_regenerate()
+    _audit(user, "extension_token_regenerate", "Mã cũ đã hết hiệu lực")
+    return {"token": token}
 
 
 # Đầu nhận số từ tiện ích Chrome (Shopee Ads GMV Max -> trang GMV Max).
@@ -2412,7 +2675,7 @@ async def api_import_gmv(request: Request):
             n_skipped += 1
             errors.append({"row": i, "product_name": name, "errors": row_errors})
             continue
-        key = (_norm_product_name(name), clean["date"])
+        key = (_norm_product_name(name), clean["date"], clean.get("end_date"))
         if key in valid:
             prev_row = valid[key][0]
             n_skipped += 1
@@ -2447,12 +2710,33 @@ async def api_import_gmv(request: Request):
                                    "errors": ["Không tạo được sản phẩm."]})
                     continue
             products[key] = product
-        if not has_note:
-            # Tiện ích không gửi ghi chú thì giữ nguyên ghi chú user đã nhập tay.
+        existing = None
+        if not clean.get("end_date"):
             existing = db.gmv_get_entry_by_product_date(product["id"], clean["date"])
-            if existing is not None:
-                clean = {**clean, "action_note": existing.get("action_note") or ""}
-        _entry, created = db.gmv_upsert_entry(product["id"], clean, "Tiện ích Chrome")
+        if existing is not None and (existing.get("source") or "manual") != "extension":
+            same_numbers = all(
+                abs(float(existing.get(field) or 0) - float(clean.get(field) or 0)) <= 0.005
+                for field in ("views", "clicks", "conversions", "revenue_vnd", "ad_cost")
+            )
+            if same_numbers:
+                n_skipped += 1
+                continue
+            n_skipped += 1
+            errors.append({
+                "row": _i,
+                "product_name": name,
+                "errors": [
+                    "Ngày này đã có số nhập tay/nạp file khác số tiện ích gửi lên "
+                    "— không ghi đè. Hãy đối chiếu trong GMV Max."
+                ],
+            })
+            continue
+        if not has_note and existing is not None:
+            # Tiện ích không gửi ghi chú thì giữ nguyên ghi chú đã có.
+            clean = {**clean, "action_note": existing.get("action_note") or ""}
+        _entry, created = db.gmv_upsert_entry(
+            product["id"], clean, "Tiện ích Chrome", source="extension"
+        )
         if created:
             n_created += 1
         else:
@@ -2478,6 +2762,218 @@ async def api_import_gmv(request: Request):
         "skipped": n_skipped,
         "errors": errors,
         "created_products": created_products,
+    }
+
+
+# Đầu nhận thêm từ tiện ích Chrome: đơn chờ gửi, phí từng đơn, Báo cáo
+# ngày. Cùng mã kết nối X-Apyko-Token như GMV, chỉ ghi DB local, audit log
+# từng lần gửi, gửi lại idempotent theo quy tắc từng nguồn.
+
+
+def _extension_auth_error(request: Request):
+    if db.extension_token_valid(request.headers.get("x-apyko-token")):
+        return None
+    return JSONResponse(
+        {"detail": "Mã kết nối không đúng hoặc chưa có mã. "
+                   "Lấy mã ở thẻ 'Kết nối tiện ích Chrome' trên trang GMV Max."},
+        status_code=401,
+    )
+
+
+async def _extension_rows_body(request: Request):
+    body, err = await _gmv_json_body(request)
+    if err:
+        return None, err
+    rows = body.get("rows")
+    if not isinstance(rows, list):
+        return None, JSONResponse(
+            {"detail": "Body phải có 'rows' là một danh sách dòng số liệu."},
+            status_code=422,
+        )
+    if len(rows) > extension_import.MAX_ROWS:
+        return None, JSONResponse(
+            {"detail": f"Một lần gửi tối đa {extension_import.MAX_ROWS} dòng."},
+            status_code=422,
+        )
+    return body, None
+
+
+@router.post("/api/import/pending-orders")
+async def api_import_pending_orders(request: Request):
+    """Snapshot đơn chờ gửi mới nhất theo shop; gửi lại thay ảnh chụp cũ."""
+    err = _extension_auth_error(request)
+    if err:
+        return err
+    body, err = await _extension_rows_body(request)
+    if err:
+        return err
+    shop, shop_error = extension_import.validate_shop(body.get("shop"))
+    captured_at = extension_import.parse_timestamp(body.get("captured_at"))
+    if shop_error or captured_at is None:
+        return JSONResponse(
+            {"detail": shop_error or "Thiếu thời điểm ghi số (captured_at) hợp lệ."},
+            status_code=422,
+        )
+    lines, errors, warnings, duplicates = extension_import.validate_pending_rows(
+        body["rows"]
+    )
+    existing_pending = db.pending_snapshot_latest(shop)
+    if (
+        not lines
+        and existing_pending
+        and existing_pending.get("lines")
+        and body.get("confirm_empty") is not True
+    ):
+        return JSONResponse(
+            {
+                "detail": "Ảnh chụp mới đang trống nhưng app đang có đơn chờ gửi. "
+                          "Hãy mở lại tab Chờ lấy hàng, chờ danh sách hiện rồi gửi lại; "
+                          "chỉ xác nhận trống khi shop thật sự không còn đơn chờ."
+            },
+            status_code=409,
+        )
+    summary = db.pending_snapshot_replace(shop, captured_at, lines)
+    if summary.get("stale_skipped"):
+        return JSONResponse(
+            {
+                **summary,
+                "detail": "Số đơn chờ gửi lên cũ hơn số app đang có nên không ghi đè. "
+                          "Hãy lấy lại số mới trên Shopee rồi gửi lại.",
+                "skipped": len(errors) + duplicates,
+                "duplicates": duplicates,
+                "errors": errors,
+                "warnings": warnings,
+            },
+            status_code=409,
+        )
+    db.import_audit_log_add(
+        "tiện ích Chrome", "pending_orders", summary["lines"], 0,
+        len(errors) + duplicates,
+        f"shop {shop}; {summary['orders']} đơn, {summary['pairs']} đôi; "
+        f"{len(warnings)} dòng thiếu SKU/màu/size",
+    )
+    return {
+        **summary,
+        "skipped": len(errors) + duplicates,
+        "duplicates": duplicates,
+        "errors": errors,
+        "warnings": warnings,
+    }
+
+
+@router.post("/api/import/order-fees")
+async def api_import_order_fees(request: Request):
+    """Phí từng đơn đã thanh toán; cập nhật theo (shop, mã đơn)."""
+    err = _extension_auth_error(request)
+    if err:
+        return err
+    body, err = await _extension_rows_body(request)
+    if err:
+        return err
+    shop, shop_error = extension_import.validate_shop(body.get("shop"))
+    extracted_at = extension_import.parse_timestamp(body.get("extracted_at"))
+    if shop_error or extracted_at is None:
+        return JSONResponse(
+            {"detail": shop_error or "Thiếu thời điểm lấy phí (extracted_at) hợp lệ."},
+            status_code=422,
+        )
+    records, errors, duplicates = extension_import.validate_fee_rows(body["rows"])
+    created, updated, stale_skipped = db.order_fees_upsert_many(
+        shop, records, extracted_at
+    )
+    db.import_audit_log_add(
+        "tiện ích Chrome", "order_fees", created, updated,
+        len(errors) + duplicates,
+        f"shop {shop}; {len(records)} đơn có bản ghi phí",
+    )
+    return {
+        "shop": shop,
+        "created": created,
+        "updated": updated,
+        "skipped": len(errors) + duplicates + stale_skipped,
+        "duplicates": duplicates,
+        "stale_skipped": stale_skipped,
+        "errors": errors,
+    }
+
+
+@router.post("/api/import/daily")
+async def api_import_daily(request: Request):
+    """Báo cáo ngày từ tiện ích.
+
+    Quy tắc nguồn: tiện ích tạo mới hoặc cập nhật dòng do chính tiện ích
+    ghi; dòng nhập tay/nạp file có số khác -> xung đột, bỏ qua và báo rõ,
+    không ghi đè lặng lẽ. Gửi lại số giống hệt -> không đổi, tính skipped.
+    """
+    err = _extension_auth_error(request)
+    if err:
+        return err
+    body, err = await _extension_rows_body(request)
+    if err:
+        return err
+    created = updated = skipped = 0
+    errors: list = []
+    conflicts: list = []
+    seen_dates: dict = {}
+    for i, row in enumerate(body["rows"], start=1):
+        if not isinstance(row, dict):
+            skipped += 1
+            errors.append({"row": i, "errors": ["Dòng phải là một object JSON."]})
+            continue
+        clean, verr = validate_daily_report(row)
+        if verr:
+            skipped += 1
+            errors.append({
+                "row": i,
+                "date": str(row.get("date") or ""),
+                "errors": [f"{k}: {v}" for k, v in verr.items()],
+            })
+            continue
+        if clean["date"] in seen_dates:
+            skipped += 1
+            errors.append({
+                "row": seen_dates[clean["date"]][0],
+                "date": clean["date"],
+                "errors": [f"Trùng ngày với dòng {i} trong cùng lô — chỉ dòng cuối được xét."],
+            })
+        # Dòng trùng trong lô: chỉ xét dòng cuối, xử lý sau vòng lặp này.
+        seen_dates[clean["date"]] = (i, clean)
+    for i, clean in sorted(seen_dates.values(), key=lambda v: v[0]):
+        existing = db.daily_get(clean["date"])
+        if extension_import.daily_conflict(existing, clean):
+            skipped += 1
+            conflicts.append({
+                "row": i,
+                "date": clean["date"],
+                "source": (existing or {}).get("source") or "manual",
+                "errors": [
+                    "Ngày này đã có số nhập tay/nạp file khác số tiện ích "
+                    "gửi lên — không ghi đè. Hãy đối chiếu trong Báo cáo ngày."
+                ],
+            })
+            continue
+        if existing is not None and not extension_import.daily_conflict(existing, clean) \
+                and (existing.get("source") or "manual") != "extension":
+            # Số giống hệt số nhập tay: giữ nguyên nguồn, không đổi gì.
+            skipped += 1
+            continue
+        _entry, was_created = db.daily_upsert(
+            clean, "Tiện ích Chrome", source="extension"
+        )
+        if was_created:
+            created += 1
+        else:
+            updated += 1
+    db.import_audit_log_add(
+        "tiện ích Chrome", "daily", created, updated, skipped,
+        f"{len(body['rows'])} dòng gửi lên; {len(conflicts)} xung đột nguồn",
+    )
+    return {
+        "created": created,
+        "updated": updated,
+        "skipped": skipped,
+        "errors": errors,
+        "conflicts": conflicts,
     }
 
 
@@ -2557,7 +3053,7 @@ def api_daily_get(report_date: str, user: dict = ApiCanViewDaily):
 
 
 @router.post("/api/daily")
-async def api_daily_upsert(request: Request, user: dict = ApiCanEditProducts):
+async def api_daily_upsert(request: Request, user: dict = ApiCanEditDaily):
     body, err = await _gmv_json_body(request)
     if err:
         return err
@@ -2569,7 +3065,7 @@ async def api_daily_upsert(request: Request, user: dict = ApiCanEditProducts):
 
 
 @router.put("/api/daily/{report_date}")
-async def api_daily_update(report_date: str, request: Request, user: dict = ApiCanEditProducts):
+async def api_daily_update(report_date: str, request: Request, user: dict = ApiCanEditDaily):
     if db.daily_get(report_date) is None:
         return JSONResponse({"detail": "Không tìm thấy báo cáo ngày này"}, status_code=404)
     body, err = await _gmv_json_body(request)
@@ -2590,7 +3086,7 @@ async def api_daily_update(report_date: str, request: Request, user: dict = ApiC
 
 
 @router.delete("/api/daily/{report_date}", status_code=204)
-def api_daily_delete(report_date: str, user: dict = ApiCanDeleteProducts):
+def api_daily_delete(report_date: str, user: dict = ApiCanDeleteDaily):
     if not db.daily_delete(report_date):
         return JSONResponse({"detail": "Không tìm thấy báo cáo ngày này"}, status_code=404)
     return Response(status_code=204)
@@ -2666,7 +3162,7 @@ async def page_gmv_import(
     file: Annotated[UploadFile | None, File()] = None,
     create_products: Annotated[str | None, Form()] = None,
 ):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "gmv", "edit")
     if redir:
         return redir
     if file is None or not file.filename:
@@ -2727,7 +3223,7 @@ async def page_gmv_import(
 async def page_gmv_import_confirm(
     request: Request, token: Annotated[str, Form()] = ""
 ):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "gmv", "edit")
     if redir:
         return redir
     stash = _stash_get(token, user["id"], "gmv")
@@ -2771,7 +3267,7 @@ async def page_gmv_import_confirm(
                     n_skipped += 1
                     continue
             products[key] = product
-        _entry, created = db.gmv_upsert_entry(product["id"], item["data"], actor)
+        _entry, created = db.gmv_upsert_entry(product["id"], item["data"], actor, source="file")
         if created:
             n_created += 1
         else:
@@ -2797,7 +3293,7 @@ async def page_gmv_import_confirm(
 async def page_gmv_import_cancel(
     request: Request, token: Annotated[str, Form()] = ""
 ):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "gmv", "edit")
     if redir:
         return redir
     _stash_pop(token)
@@ -2808,7 +3304,7 @@ async def page_gmv_import_cancel(
 async def page_daily_import(
     request: Request, file: Annotated[UploadFile | None, File()] = None
 ):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "daily", "edit")
     if redir:
         return redir
     if file is None or not file.filename:
@@ -2849,7 +3345,7 @@ async def page_daily_import(
 async def page_daily_import_confirm(
     request: Request, token: Annotated[str, Form()] = ""
 ):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "daily", "edit")
     if redir:
         return redir
     stash = _stash_get(token, user["id"], "daily")
@@ -2868,7 +3364,7 @@ async def page_daily_import_confirm(
         if item["status"] != "ok":
             n_skipped += 1
             continue
-        _entry, created = db.daily_upsert(item["data"], actor)
+        _entry, created = db.daily_upsert(item["data"], actor, source="file")
         if created:
             n_created += 1
         else:
@@ -2894,7 +3390,7 @@ async def page_daily_import_confirm(
 async def page_daily_import_cancel(
     request: Request, token: Annotated[str, Form()] = ""
 ):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "daily", "edit")
     if redir:
         return redir
     _stash_pop(token)
@@ -2919,7 +3415,7 @@ _DAILY_SAMPLE_HEADERS = [
 @router.get("/bao-cao/file-mau.csv")
 def page_daily_sample_csv(request: Request):
     """File mẫu CSV cho nạp Báo cáo ngày (header + 1 dòng ví dụ)."""
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "daily", "edit")
     if redir:
         return redir
     buf = io.StringIO()
@@ -2965,7 +3461,7 @@ def _cl_can_touch(user: dict, item: dict) -> bool:
     """Được sửa việc: leader/admin/owner hoặc chính nhân viên được giao."""
     if _cl_is_leader(user):
         return True
-    return item.get("assignee_id") == user.get("id")
+    return sidebar.has_grant(user, "checklist") and item.get("assignee_id") == user.get("id")
 
 
 def _cl_valid_date(value: str | None) -> str | None:
@@ -3474,6 +3970,8 @@ async def api_checklist_settings_update(request: Request, user: dict = ApiUser):
 
 @router.get("/api/notifications")
 def api_notifications_list(user: dict = ApiUser):
+    if not sidebar.has_grant(user, "notifications"):
+        return JSONResponse({"detail": "Tài khoản không có quyền này."}, status_code=403)
     return {
         "notifications": db.notif_list(user["id"]),
         "unread": db.notif_unread_count(user["id"]),
@@ -3482,11 +3980,15 @@ def api_notifications_list(user: dict = ApiUser):
 
 @router.post("/api/notifications/read-all")
 def api_notifications_read_all(user: dict = ApiUser):
+    if not sidebar.has_grant(user, "notifications"):
+        return JSONResponse({"detail": "Tài khoản không có quyền này."}, status_code=403)
     return {"updated": db.notif_mark_all_read(user["id"])}
 
 
 @router.post("/api/notifications/{notif_id}/read")
 def api_notification_read(notif_id: int, user: dict = ApiUser):
+    if not sidebar.has_grant(user, "notifications"):
+        return JSONResponse({"detail": "Tài khoản không có quyền này."}, status_code=403)
     notif = db.notif_get(notif_id)
     if notif is None:
         return JSONResponse({"detail": "Không tìm thấy thông báo."}, status_code=404)
@@ -3525,6 +4027,8 @@ def page_pricing(request: Request):
     user, redir = auth.page_guard_sidebar(request, "pricing")
     if redir:
         return redir
+    pricing_op = int(_pricing_defaults().get("operating_cost") or 0)
+    profile_op = int(lenamuse.load_settings().get("operating_cost_per_order") or 0)
     return templates.TemplateResponse(
         "pricing.html",
         _ctx(
@@ -3533,6 +4037,11 @@ def page_pricing(request: Request):
             can_edit=bool(user.get("can_add_edit_products")),
             can_delete=bool(user.get("can_delete_products")),
             can_settings=bool(user.get("is_owner") or user.get("can_checklist_admin")),
+            pricing_operating_cost=pricing_op,
+            profile_operating_cost=profile_op,
+            operating_cost_mismatch=bool(
+                lenamuse.can_view(user) and pricing_op != profile_op
+            ),
         ),
     )
 
@@ -3562,7 +4071,7 @@ def api_pricing_list_items(user: dict = ApiCanViewPricing):
 
 
 @router.post("/api/pricing/items", status_code=201)
-async def api_pricing_create_item(request: Request, user: dict = ApiCanEditProducts):
+async def api_pricing_create_item(request: Request, user: dict = ApiCanEditPricing):
     body, err = await _gmv_json_body(request)
     if err:
         return err
@@ -3575,7 +4084,7 @@ async def api_pricing_create_item(request: Request, user: dict = ApiCanEditProdu
 
 @router.put("/api/pricing/items/{item_id}")
 async def api_pricing_update_item(
-    item_id: int, request: Request, user: dict = ApiCanEditProducts
+    item_id: int, request: Request, user: dict = ApiCanEditPricing
 ):
     if db.pricing_item_get(item_id) is None:
         return JSONResponse({"detail": "Không tìm thấy sản phẩm."}, status_code=404)
@@ -3590,7 +4099,7 @@ async def api_pricing_update_item(
 
 
 @router.delete("/api/pricing/items/{item_id}", status_code=204)
-def api_pricing_delete_item(item_id: int, user: dict = ApiCanDeleteProducts):
+def api_pricing_delete_item(item_id: int, user: dict = ApiCanDeletePricing):
     if not db.pricing_item_delete(item_id):
         return JSONResponse({"detail": "Không tìm thấy sản phẩm."}, status_code=404)
     return Response(status_code=204)
@@ -3666,6 +4175,7 @@ async def api_pricing_update_settings(request: Request, user: dict = ApiUser):
         return JSONResponse({"errors": errors}, status_code=422)
     for key, value in clean.items():
         db.pricing_setting_set(key, value)
+    _audit(user, "pricing_settings_update", ",".join(sorted(clean)))
     return {"settings": pricing.settings_to_user_view(db.pricing_setting_get_all())}
 
 
@@ -3691,6 +4201,7 @@ _PRICING_EXPORT_FIELDS = [
     "affiliate_fee",
     "ads_cost",
     "tax_fee",
+    "vat_fee",
     "fixed_fee",
     "total_cost",
     "profit",
@@ -3740,6 +4251,19 @@ def page_backup(
     if redir:
         return redir
     _require_owner(user)
+    audit_logs = []
+    for row in db.import_audit_log_list(30):
+        item = dict(row)
+        try:
+            dt = datetime.fromisoformat(str(item.get("created_at") or ""))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            item["created_at"] = dt.astimezone(
+                timezone(timedelta(hours=7))
+            ).strftime("%d/%m/%Y %H:%M")
+        except ValueError:
+            pass
+        audit_logs.append(item)
     items = []
     if backup.is_local():
         for b in backup.list_backups():
@@ -3760,6 +4284,7 @@ def page_backup(
             restored=restored,
             msg=msg,
             err=err,
+            audit_logs=audit_logs,
         ),
     )
 
@@ -3771,6 +4296,8 @@ def page_backup_create(request: Request):
         return redir
     _require_owner(user)
     name = backup.create_backup("manual")
+    if name is not None:
+        _audit(user, "backup_create", name)
     if name is None:
         err = quote("Đang dùng database online (Turso) — sao lưu do cloud đảm nhiệm.")
         return RedirectResponse(url="/sao-luu?err=" + err, status_code=303)
@@ -3790,6 +4317,7 @@ def page_backup_download(request: Request, name: str):
         path = backup.backup_path(name)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+    _audit(user, "backup_download", name)
     return FileResponse(path, filename=name, media_type="application/octet-stream")
 
 
@@ -3801,6 +4329,7 @@ def page_backup_delete(request: Request, name: str):
     _require_owner(user)
     try:
         message = backup.delete_backup(name)
+        _audit(user, "backup_delete", name)
     except ValueError as e:
         return RedirectResponse(
             url="/sao-luu?err=" + quote(str(e)), status_code=303
@@ -3818,6 +4347,7 @@ def page_backup_restore(request: Request, name: str):
     _require_owner(user)
     try:
         message = backup.restore_backup(name)
+        _audit(user, "backup_restore", name)
     except ValueError as e:
         return RedirectResponse(
             url="/sao-luu?err=" + quote(str(e)), status_code=303
@@ -4085,6 +4615,11 @@ def page_cskh(
         else:
             groups.append({"name": cat, "items": [it]})
     edit_item = db.cskh_get(edit) if edit else None
+    if edit and edit_item is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Không tìm thấy mẫu cần sửa. Hãy quay lại danh sách và chọn lại.",
+        )
     return templates.TemplateResponse(
         "cskh.html",
         _ctx(
@@ -4112,7 +4647,7 @@ async def _cskh_form_payload(request: Request):
 
 @router.post("/cskh")
 async def page_cskh_create(request: Request):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "cskh", "edit")
     if redir:
         return redir
     title, category, content = await _cskh_form_payload(request)
@@ -4132,7 +4667,7 @@ async def page_cskh_create(request: Request):
 
 @router.post("/cskh/{item_id}/edit")
 async def page_cskh_edit(request: Request, item_id: int):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "cskh", "edit")
     if redir:
         return redir
     if db.cskh_get(item_id) is None:
@@ -4154,7 +4689,7 @@ async def page_cskh_edit(request: Request, item_id: int):
 
 @router.post("/cskh/{item_id}/delete")
 def page_cskh_delete(request: Request, item_id: int):
-    user, redir = auth.page_guard(request, "can_delete_products")
+    user, redir = auth.page_guard_module(request, "cskh", "delete")
     if redir:
         return redir
     if not db.cskh_delete(item_id):
@@ -4196,6 +4731,11 @@ def page_affiliate(
     platform = platform if platform in affiliate.PLATFORMS else None
     rows = _affiliate_rows(q, platform)
     edit_item = db.affiliate_get(edit) if edit and tab == "theo-doi" else None
+    if edit and tab == "theo-doi" and edit_item is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Không tìm thấy link affiliate cần sửa. Hãy quay lại danh sách và chọn lại.",
+        )
     return templates.TemplateResponse(
         "affiliate.html",
         _ctx(
@@ -4283,7 +4823,7 @@ def _affiliate_err_redirect(errors: dict, edit_id: int | None = None):
 
 @router.post("/affiliate")
 async def page_affiliate_create(request: Request):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "affiliate", "edit")
     if redir:
         return redir
     clean, errors = await _affiliate_form_payload(request)
@@ -4297,7 +4837,7 @@ async def page_affiliate_create(request: Request):
 
 @router.post("/affiliate/{item_id}/edit")
 async def page_affiliate_edit(request: Request, item_id: int):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "affiliate", "edit")
     if redir:
         return redir
     if db.affiliate_get(item_id) is None:
@@ -4314,7 +4854,7 @@ async def page_affiliate_edit(request: Request, item_id: int):
 
 @router.post("/affiliate/{item_id}/delete")
 def page_affiliate_delete(request: Request, item_id: int):
-    user, redir = auth.page_guard(request, "can_delete_products")
+    user, redir = auth.page_guard_module(request, "affiliate", "delete")
     if redir:
         return redir
     if not db.affiliate_delete(item_id):
@@ -4400,7 +4940,7 @@ def page_tiktok_onboard(
 
 @router.post("/tiktok-onboard/update")
 async def page_tiktok_update(request: Request):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "tiktok", "edit")
     if redir:
         return redir
     form = await request.form()
@@ -4496,7 +5036,7 @@ def page_shopee_onboard(
 
 @router.post("/shopee-onboard/update")
 async def page_shopee_update(request: Request):
-    user, redir = auth.page_guard(request, "can_add_edit_products")
+    user, redir = auth.page_guard_module(request, "shopee_onboard", "edit")
     if redir:
         return redir
     form = await request.form()

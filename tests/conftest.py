@@ -1,8 +1,8 @@
 """Setup chung: TestClient với SQLite tạm + SECRET_KEY test, import lại app mỗi test."""
 
 import os
+import re
 import sys
-from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -77,14 +77,18 @@ def logout(client):
 
 
 def create_staff(client, username, perms=("sidebar_products", "sidebar_uni")):
-    """Owner tạo nhân sự; trả về mã kích hoạt (đọc từ redirect)."""
+    """Owner tạo nhân sự; trả về mã kích hoạt hiện một lần sau redirect."""
     data = {"username": username, "display_name": username}
     for p in perms:
         data[p] = "on"
     r = client.post("/accounts/create", data=data, follow_redirects=False)
     assert r.status_code == 303
-    qs = parse_qs(urlparse(r.headers["location"]).query)
-    return qs["new_code"][0]
+    assert "new_code" not in r.headers["location"]
+    page = client.get(r.headers["location"])
+    assert page.status_code == 200
+    match = re.search(r'<code class="code-big">(APYK-[A-Z0-9]{4}-[A-Z0-9]{4})</code>', page.text)
+    assert match, page.text[:1000]
+    return match.group(1)
 
 
 def activate(client, username, code, password="matkhau123"):

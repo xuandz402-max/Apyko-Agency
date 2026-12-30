@@ -233,21 +233,16 @@ def test_delete_needs_delete_perm(client):
 
 
 def test_seed_only_when_empty(client):
+    """Bản 21 không gieo camp cũ vào DB trống; dữ liệu thật hiện hữu giữ nguyên."""
     create_owner(client)
     from app import database as db
 
-    assert db.gmv_seed_defaults() == 5
-    names = [p["name"] for p in db.gmv_list_products()]
-    assert names == GMV_SEED_PRODUCTS
-    # không seed lại khi đã có dữ liệu
+    assert GMV_SEED_PRODUCTS == []
     assert db.gmv_seed_defaults() == 0
-    assert len(db.gmv_list_products()) == 5
-    # sheet trống, chưa có dòng dữ liệu
-    assert db.gmv_list_entries(db.gmv_list_products()[0]["id"]) == []
-    # thêm sản phẩm rồi seed → vẫn không seed
+    assert db.gmv_list_products() == []
     db.gmv_create_product("SẢN PHẨM MỚI")
     assert db.gmv_seed_defaults() == 0
-    assert len(db.gmv_list_products()) == 6
+    assert len(db.gmv_list_products()) == 1
 
 
 def test_gmv_page_tabs_switch_in_place(client):

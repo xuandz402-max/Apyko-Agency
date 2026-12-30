@@ -538,3 +538,48 @@ input.input-invalid { border-color: #DC2626; box-shadow: 0 0 0 1px #DC2626; }
   .principle-thumb { width: 100%; }
   .mindmap-lightbox { padding: 10px; }
 }
+
+/* ---------- LenaMuse ---------- */
+.lm-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.lm-stats .stat-value { overflow-wrap: anywhere; }
+.lm-grid { align-items: start; }
+.lm-actions { margin: 0; padding-left: 22px; display: grid; gap: 12px; }
+.lm-actions li { padding-left: 2px; }
+.lm-actions li > div { margin-bottom: 6px; }
+.lm-table td, .lm-table th { vertical-align: top; }
+.lm-badges { display: flex; flex-wrap: wrap; gap: 5px; }
+.lm-badge-green { background: #E7F4EC; color: #1E6B41; }
+.lm-badge-amber { background: #FFF3E0; color: #9A5B00; }
+.lm-badge-red { background: #FDECEC; color: #991B1B; }
+.lm-row-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 7px; }
+.lm-error-list { margin: 6px 0 0; padding-left: 20px; }
+.lm-settings summary { cursor: pointer; list-style-position: outside; }
+.lm-form { margin-top: 18px; }
+.lm-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px; }
+.lm-ceo-strip { display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; border-left: 6px solid var(--mint); }
+.lm-ceo-main { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center;
+  min-width: 0; }
+@media (max-width: 900px) {
+  .lm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .lm-form-grid { grid-template-columns: 1fr; }
+  .lm-ceo-strip { flex-direction: column; align-items: stretch; }
+  .lm-ceo-strip .btn { width: 100%; }
+  .lm-stats .stat-value { font-size: 20px; }
+}
+@media (max-width: 420px) {
+  .lm-stats { grid-template-columns: 1fr; }
+}
+
+
+/* Form nhiều ô (Báo cáo ngày): lưới rõ ràng, mobile xếp 1 cột */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+@media (max-width: 720px) {
+  .form-grid { grid-template-columns: 1fr; }
+  input, select, textarea { font-size: 16px; }
+  .rp-panel { left: 0; right: auto; max-width: calc(100vw - 28px); overflow-x: auto; }
+}

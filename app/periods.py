@@ -3,9 +3,9 @@
 Một "kỳ" gồm khoảng hiện tại và khoảng LIỀN TRƯỚC DÀI BẰNG NHAU để so sánh
 công bằng:
 - day:    hôm nay vs hôm qua.
-- week:   thứ Hai tuần này -> hôm nay vs cùng số ngày đầu tuần trước.
-- month:  ngày 1 tháng này -> hôm nay vs cùng số ngày đầu tháng trước
-          (tháng trước ngắn hơn thì dừng ở ngày cuối của tháng trước).
+- week:   TRỌN tuần lịch thứ Hai -> Chủ Nhật chứa hôm nay vs trọn
+          tuần lịch liền trước.
+- month:  TRỌN tháng lịch ngày 1 -> cuối tháng vs trọn tháng liền trước.
 - custom: khoảng [from, to] người dùng tự chọn; kỳ trước là khoảng dài
           bằng nó nằm ngay trước from.
 
@@ -50,8 +50,12 @@ def _fmt_dm(iso: str) -> str:
 
 
 def _range_label(start: str, end: str) -> str:
-    # Nhãn khoảng ngày kiểu DD/MM - DD/MM (dùng en-dash, khớp Dashboard CEO).
-    return _fmt_dm(start) if start == end else f"{_fmt_dm(start)} – {_fmt_dm(end)}"  # noqa: RUF001
+    # Nhãn khoảng ngày có năm ở cuối; qua năm thì ghi năm cả hai đầu.
+    if start == end:
+        return f"{_fmt_dm(start)}/{start[:4]}"
+    if start[:4] != end[:4]:
+        return f"{_fmt_dm(start)}/{start[:4]} – {_fmt_dm(end)}/{end[:4]}"  # noqa: RUF001
+    return f"{_fmt_dm(start)} – {_fmt_dm(end)}/{end[:4]}"  # noqa: RUF001
 
 
 def _num_days(start: str, end: str) -> int:

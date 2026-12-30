@@ -97,8 +97,8 @@ def test_validate_future_date_blocked():
     _, errors = validate_daily_report({"date": _future(2)})
     assert "date" in errors
     clean, errors = validate_daily_report({"date": _future(1)})
-    assert errors == {}, errors
-    assert clean["date"] == _future(1)
+    assert "date" in errors
+    assert "tương lai" in errors["date"]
 
 
 def _report(day_offset=0, **kw):

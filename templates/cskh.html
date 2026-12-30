@@ -5,7 +5,7 @@
 <div class="page-head">
   <h1>💬 Mẫu trả lời CSKH</h1>
   <p class="muted">Thư viện câu trả lời mẫu để nhân viên sao chép nhanh khi chat với khách.
-  Các biến như <code>{ten_khach}</code>, <code>{ma_don}</code>, <code>{san_pham}</code> cần tự thay bằng thông tin thật trước khi gửi khách.</p>
+  Các biến như <code>{ten_khach}</code>, <code>{ma_don}</code>, <code>{san_pham}</code> cần tự thay bằng thông tin thật trước khi gửi khách. Đây là mẫu chung: kiểm tra lại chính sách đổi trả, size/form và cam kết của đúng shop trước khi gửi; app không tự nhắn khách.</p>
 </div>
 
 {% if err %}<div class="alert alert-error">{{ err }}</div>{% endif %}
@@ -61,7 +61,7 @@
     {% endif %}
     {% if can_delete %}
     <form method="post" action="/cskh/{{ item.id }}/delete" class="inline"
-          onsubmit="return confirm('Xóa mẫu {{ item.title }}?');">
+          data-confirm="Xóa mẫu {{ item.title }}?">
       <button type="submit" class="btn btn-danger btn-sm">🗑️ Xóa</button>
     </form>
     {% endif %}

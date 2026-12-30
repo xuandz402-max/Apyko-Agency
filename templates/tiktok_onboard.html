@@ -5,7 +5,7 @@
 <div class="page-head">
   <h1><img src="/static/tiktok-icon.png" alt="" class="tt-logo"> TikTok Onboard</h1>
   <p class="muted">Lộ trình onboarding TikTok Shop: 5 giai đoạn, 46 đầu việc — danh mục nguyên văn
-  từ file checklist của chủ shop. Cập nhật trạng thái, người phụ trách, hạn và link bằng chứng cho từng việc.</p>
+  từ file checklist của chủ shop. Cập nhật trạng thái, người phụ trách, hạn và link bằng chứng cho từng việc. Đây là lộ trình chung khi mở/tiếp nhận shop; chỉ việc được giao cho LenaMuse mới là việc vận hành hiện tại.</p>
 </div>
 
 {% if err %}<div class="alert alert-error">{{ err }}</div>{% endif %}
@@ -148,7 +148,7 @@
     {% else %}
     <div class="tt-field"><span class="tt-label">Người phụ trách</span><div class="tt-text">{{ p.assignee or "Chưa giao" }}</div></div>
     {% if t.due_vn %}<div class="tt-field"><span class="tt-label">Hạn hoàn thành</span><div class="tt-text">{{ t.due_vn }}</div></div>{% endif %}
-    {% if p.evidence %}<div class="tt-field"><span class="tt-label">Bằng chứng</span><div class="tt-text"><a href="{{ p.evidence }}" target="_blank" rel="noopener">{{ p.evidence }}</a></div></div>{% endif %}
+    {% if p.evidence %}<div class="tt-field"><span class="tt-label">Bằng chứng</span><div class="tt-text">{% if (p.evidence|lower).startswith(("http://", "https://")) %}<a href="{{ p.evidence }}" target="_blank" rel="noopener">{{ p.evidence }}</a>{% else %}{{ p.evidence }}{% endif %}</div></div>{% endif %}
     {% if p.note %}<div class="tt-field"><span class="tt-label">Ghi chú</span><div class="tt-text">{{ p.note }}</div></div>{% endif %}
     {% if p.updated_by %}<p class="sync-note">Cập nhật gần nhất: {{ p.updated_by }}{% if p.updated_at %} · {{ p.updated_at }}{% endif %}</p>{% endif %}
     {% endif %}

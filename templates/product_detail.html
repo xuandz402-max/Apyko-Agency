@@ -13,7 +13,7 @@
     <a href="/products/{{ product.id }}/edit" class="btn btn-secondary">Sửa</a>
     {% endif %}
     {% if user.can_delete_products %}
-    <form method="post" action="/products/{{ product.id }}/delete" onsubmit="return confirm('Xóa sản phẩm này?');" class="inline">
+    <form method="post" action="/products/{{ product.id }}/delete" data-confirm="Xóa sản phẩm này?" class="inline">
       <button class="btn btn-danger" type="submit">Xóa</button>
     </form>
     {% endif %}
@@ -22,8 +22,8 @@
 {% if request.query_params.get("msg") == "updated" %}<div class="alert alert-ok">Đã cập nhật.</div>{% endif %}
 <div class="hero">
   <div class="hero-main">
-    <div class="hero-label">Lợi nhuận dự kiến / đơn</div>
-    <div class="hero-value {% if calc.profit >= 0 %}text-green{% else %}text-red{% endif %}">{{ "{:,.0f}".format(calc.profit) }}₫</div>
+    <div class="hero-label">Lãi ước tính nhanh / đơn (theo % phí tự khai)</div>
+    <div class="hero-value {% if calc.profit >= 0 %}text-green{% else %}text-red{% endif %}">{{ "{:,.0f}".format(calc.profit).replace(",", ".") }}₫</div>
     <div class="muted">Biên lợi nhuận: {% if calc.margin is none %}— (giá bán = 0){% else %}{{ calc.margin }}%{% endif %}</div>
   </div>
   <div class="hero-side">
@@ -44,19 +44,19 @@
     <div class="card-head"><h2>Cách tính lợi nhuận</h2></div>
     <table class="table kv">
       <tbody>
-        <tr><td>Giá bán</td><td>{{ "{:,.0f}".format(calc.selling_price) }}₫</td></tr>
-        <tr><td>Giá vốn</td><td>− {{ "{:,.0f}".format(calc.cost_price) }}₫</td></tr>
-        <tr><td>Đóng gói</td><td>− {{ "{:,.0f}".format(calc.packaging_cost) }}₫</td></tr>
-        <tr><td>Ship người bán chịu</td><td>− {{ "{:,.0f}".format(calc.shipping_seller) }}₫</td></tr>
-        <tr><td>Phí sàn ({{ calc.platform_fee_rate }}%)</td><td>− {{ "{:,.0f}".format(calc.platform_fee) }}₫</td></tr>
-        <tr><td>Phí thanh toán ({{ calc.payment_fee_rate }}%)</td><td>− {{ "{:,.0f}".format(calc.payment_fee) }}₫</td></tr>
-        <tr><td>Quảng cáo ({{ calc.ads_rate }}%)</td><td>− {{ "{:,.0f}".format(calc.ads_cost) }}₫</td></tr>
-        <tr><td>Affiliate ({{ calc.affiliate_rate }}%)</td><td>− {{ "{:,.0f}".format(calc.affiliate_cost) }}₫</td></tr>
-        <tr><td>Chi phí khác</td><td>− {{ "{:,.0f}".format(calc.other_cost) }}₫</td></tr>
-        <tr class="total"><td><strong>Lợi nhuận / đơn</strong></td><td><strong>{{ "{:,.0f}".format(calc.profit) }}₫</strong></td></tr>
+        <tr><td>Giá bán</td><td>{{ "{:,.0f}".format(calc.selling_price).replace(",", ".") }}₫</td></tr>
+        <tr><td>Giá vốn</td><td>− {{ "{:,.0f}".format(calc.cost_price).replace(",", ".") }}₫</td></tr>
+        <tr><td>Đóng gói</td><td>− {{ "{:,.0f}".format(calc.packaging_cost).replace(",", ".") }}₫</td></tr>
+        <tr><td>Ship người bán chịu</td><td>− {{ "{:,.0f}".format(calc.shipping_seller).replace(",", ".") }}₫</td></tr>
+        <tr><td>Phí sàn ({{ calc.platform_fee_rate }}%)</td><td>− {{ "{:,.0f}".format(calc.platform_fee).replace(",", ".") }}₫</td></tr>
+        <tr><td>Phí thanh toán ({{ calc.payment_fee_rate }}%)</td><td>− {{ "{:,.0f}".format(calc.payment_fee).replace(",", ".") }}₫</td></tr>
+        <tr><td>Quảng cáo ({{ calc.ads_rate }}%)</td><td>− {{ "{:,.0f}".format(calc.ads_cost).replace(",", ".") }}₫</td></tr>
+        <tr><td>Affiliate ({{ calc.affiliate_rate }}%)</td><td>− {{ "{:,.0f}".format(calc.affiliate_cost).replace(",", ".") }}₫</td></tr>
+        <tr><td>Chi phí khác</td><td>− {{ "{:,.0f}".format(calc.other_cost).replace(",", ".") }}₫</td></tr>
+        <tr class="total"><td><strong>Lợi nhuận / đơn</strong></td><td><strong>{{ "{:,.0f}".format(calc.profit).replace(",", ".") }}₫</strong></td></tr>
       </tbody>
     </table>
-    <p class="muted small">Tỷ lệ phí do bạn khai báo, chưa xác minh với Shopee.</p>
+    <p class="muted small">Tỷ lệ phí do bạn khai báo, chưa xác minh với Shopee. Đây là ước tính nhanh ở trang Sản phẩm; biên lãi chi tiết theo ngành hàng nằm ở <a class="link" href="/dinh-gia">Định giá sản phẩm</a> nên hai số có thể khác nhau.</p>
   </div>
   <div class="card">
     <div class="card-head"><h2>Thành phần điểm</h2></div>
